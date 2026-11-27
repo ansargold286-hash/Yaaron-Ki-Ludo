@@ -1,0 +1,12 @@
+{
+	"appId": "com.yaronkiludo.app",
+	"appName": "Yaaron Ki Ludo",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#021759"
+	}
+}
