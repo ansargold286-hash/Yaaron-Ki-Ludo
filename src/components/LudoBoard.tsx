@@ -1,8 +1,10 @@
 import React from 'react';
 import {
+  BoardRotationDeg,
   COLOR_PALETTE,
   HOME_STRETCH_TRACKS,
   PlayerColor,
+  rotateBoardPoint,
   TokenStyle,
   YARD_SLOTS,
 } from '../game/ludoConfig';
@@ -18,11 +20,14 @@ interface LudoBoardProps {
   activePlayers?: PlayerColor[];
   isPartnerMode?: boolean;
   tokenStyle?: TokenStyle;
+  boardRotationDeg?: BoardRotationDeg;
   cameraTransform?: string;
   hiddenTokenIds?: string[];
   retreatingTokenIds?: string[];
   retreatStepMs?: number;
   houseEmojis?: Partial<Record<PlayerColor, HouseEmojiEntry>>;
+  blockedColors?: PlayerColor[];
+  breakingBlockColors?: PlayerColor[];
   pendingChooser?: { tokenId: string; options: number[] } | null;
   onPickChooserRoll?: (tokenId: string, rollValue: number) => void;
   onDismissChooser?: () => void;
@@ -72,6 +77,16 @@ const YARDS: Array<{
   { color: 'yellow', x: 9, y: 9, innerX: 9.9, innerY: 9.9 },
 ];
 
+const HOME_BLOCK_GATES: Record<
+  PlayerColor,
+  { cx: number; cy: number; angle: number }
+> = {
+  red: { cx: 7.5, cy: 13.5, angle: 0 },
+  blue: { cx: 1.5, cy: 7.5, angle: 90 },
+  green: { cx: 7.5, cy: 1.5, angle: 180 },
+  yellow: { cx: 13.5, cy: 7.5, angle: -90 },
+};
+
 export const LudoBoard: React.FC<LudoBoardProps> = ({
   tokens,
   validTokenIds,
@@ -81,11 +96,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   activePlayers,
   isPartnerMode = false,
   tokenStyle = 'CLASSIC',
+  boardRotationDeg = 0,
   cameraTransform,
   hiddenTokenIds,
   retreatingTokenIds,
   retreatStepMs = 35,
   houseEmojis,
+  blockedColors,
+  breakingBlockColors,
   pendingChooser,
   onPickChooserRoll,
   onDismissChooser,
@@ -93,12 +111,17 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   const validSet = new Set(validTokenIds);
   const hiddenSet = new Set(hiddenTokenIds ?? []);
   const retreatingSet = new Set(retreatingTokenIds ?? []);
+  const blockedSet = new Set(blockedColors ?? []);
+  const breakingSet = new Set(breakingBlockColors ?? []);
   const activePlayerSet = activePlayers ? new Set(activePlayers) : null;
 
   const chooserToken = pendingChooser
     ? tokens.find((t) => t.id === pendingChooser.tokenId)
     : undefined;
-  const chooserLayout = chooserToken ? getTokenVisualLayout(chooserToken, tokens) : null;
+  const chooserRawLayout = chooserToken ? getTokenVisualLayout(chooserToken, tokens) : null;
+  const chooserLayout = chooserRawLayout
+    ? rotateBoardPoint(chooserRawLayout.x, chooserRawLayout.y, boardRotationDeg)
+    : null;
 
   // Build list of all white track cells in the 4 arms (excluding colored home stretches and center)
   const trackCells: Array<{ row: number; col: number }> = [];
@@ -115,8 +138,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   // Sort tokens so valid/active tokens render above stationary ones (and top-to-bottom for 3D pawns)
   const sortedTokens = [...tokens].sort((a, b) => {
     if (tokenStyle === 'PAWN_3D') {
-      const la = getTokenVisualLayout(a, tokens);
-      const lb = getTokenVisualLayout(b, tokens);
+      const laRaw = getTokenVisualLayout(a, tokens);
+      const lbRaw = getTokenVisualLayout(b, tokens);
+      const la = rotateBoardPoint(laRaw.x, laRaw.y, boardRotationDeg);
+      const lb = rotateBoardPoint(lbRaw.x, lbRaw.y, boardRotationDeg);
       if (Math.abs(la.y - lb.y) > 0.05) return la.y - lb.y;
     }
     const aValid = validSet.has(a.id) ? 2 : a.color === activePlayer ? 1 : 0;
@@ -232,14 +257,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           {/* Base white board surface */}
           <rect x="0" y="0" width="15" height="15" fill="#FFFFFF" />
 
+          {/* Rotated Board Perspective Layer (places local player's yard at bottom-left) */}
+          <g transform={boardRotationDeg ? `rotate(${boardRotationDeg} 7.5 7.5)` : undefined}>
           {/* 4 Colored Yards */}
           {YARDS.map((yard) => {
-            const meta = YARD_PLAYER_META[yard.color];
-            const isParticipating = !activePlayerSet || activePlayerSet.has(yard.color);
-            const labelText = isPartnerMode
-              ? `Player ${meta.playerNum} · ${meta.team}`
-              : `Player ${meta.playerNum}`;
-
             return (
               <g key={yard.color}>
                 <rect
@@ -249,24 +270,6 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                   height="6"
                   fill={`url(#yard-${yard.color})`}
                 />
-                {/* Player number (and Team A/B in partner mode) above the white yard box */}
-                <text
-                  x={yard.x + 3}
-                  y={yard.y + 0.47}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fill="#FFFFFF"
-                  stroke="rgba(15, 23, 42, 0.58)"
-                  strokeWidth="0.095"
-                  paintOrder="stroke"
-                  fontSize="0.44"
-                  fontWeight="800"
-                  letterSpacing="0.015"
-                  opacity={isParticipating ? 1 : 0.42}
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  {labelText}
-                </text>
                 {/* Glowing white rounded inner yard box */}
                 <rect
                   x={yard.innerX}
@@ -416,9 +419,130 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           <line x1="0" y1="6" x2="15" y2="6" stroke="#CFD6DF" strokeWidth="0.04" />
           <line x1="0" y1="9" x2="15" y2="9" stroke="#CFD6DF" strokeWidth="0.04" />
 
+          {/* Block Rule Home-Path Barriers (steel/gold gate + padlock until 1 opponent capture) */}
+          {(['red', 'blue', 'green', 'yellow'] as PlayerColor[]).map((color) => {
+            if (activePlayerSet && !activePlayerSet.has(color)) return null;
+            const gate = HOME_BLOCK_GATES[color];
+            const isBlocked = blockedSet.has(color);
+            const isBreaking = breakingSet.has(color);
+            if (!isBlocked && !isBreaking) return null;
+
+            return (
+              <g key={`block-gate-${color}`} transform={`translate(${gate.cx}, ${gate.cy})`} pointerEvents="none">
+                {isBlocked && !isBreaking && (
+                  <g>
+                    {/* Caution gate bar across home entrance */}
+                    <g transform={`rotate(${gate.angle})`}>
+                      <rect
+                        x="-0.46"
+                        y="0.22"
+                        width="0.92"
+                        height="0.18"
+                        rx="0.05"
+                        fill="#0F172A"
+                        stroke="#FACC15"
+                        strokeWidth="0.045"
+                      />
+                      <line x1="-0.3" y1="0.23" x2="-0.16" y2="0.39" stroke="#FACC15" strokeWidth="0.065" />
+                      <line x1="0.0" y1="0.23" x2="0.14" y2="0.39" stroke="#FACC15" strokeWidth="0.065" />
+                      <line x1="0.3" y1="0.23" x2="0.42" y2="0.39" stroke="#FACC15" strokeWidth="0.065" />
+                    </g>
+                    {/* Crisp golden-red Padlock emblem */}
+                    <circle cx="0" cy="-0.04" r="0.33" fill="#0F172A" fillOpacity="0.86" stroke="#FACC15" strokeWidth="0.05" />
+                    <path
+                      d="M -0.11 -0.06 V -0.15 A 0.11 0.11 0 0 1 0.11 -0.15 V -0.06"
+                      fill="none"
+                      stroke="#FEF08A"
+                      strokeWidth="0.055"
+                      strokeLinecap="round"
+                    />
+                    <rect x="-0.15" y="-0.06" width="0.3" height="0.22" rx="0.045" fill="#FACC15" stroke="#78350F" strokeWidth="0.025" />
+                    <circle cx="0" cy="0.04" r="0.036" fill="#78350F" />
+                  </g>
+                )}
+
+                {isBreaking && (
+                  <g>
+                    {/* Expanding golden shockwave ring */}
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.48"
+                      fill="none"
+                      stroke="#FEF08A"
+                      strokeWidth="0.09"
+                      className="animate-block-shockwave"
+                      style={{ transformOrigin: '0px 0px' }}
+                    />
+                    {/* Shattering left gate fragment */}
+                    <g className="animate-block-break-left" style={{ transformOrigin: '0px 0px' }}>
+                      <rect x="-0.44" y="-0.08" width="0.38" height="0.16" rx="0.04" fill="#EF4444" stroke="#FEF08A" strokeWidth="0.04" />
+                      <polygon points="-0.22,-0.25 -0.08,-0.12 -0.28,-0.02" fill="#FACC15" />
+                    </g>
+                    {/* Shattering right gate fragment */}
+                    <g className="animate-block-break-right" style={{ transformOrigin: '0px 0px' }}>
+                      <rect x="0.06" y="-0.08" width="0.38" height="0.16" rx="0.04" fill="#0F172A" stroke="#FEF08A" strokeWidth="0.04" />
+                      <polygon points="0.24,-0.24 0.34,-0.04 0.12,-0.06" fill="#4ADE80" />
+                    </g>
+                    {/* Floating UNLOCKED badge */}
+                    <g className="animate-block-unlock-badge" style={{ transformOrigin: '0px 0px' }}>
+                      <rect x="-0.68" y="-0.2" width="1.36" height="0.38" rx="0.18" fill="#16A34A" stroke="#FEF08A" strokeWidth="0.04" />
+                      <text
+                        x="0"
+                        y="-0.01"
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="#FFFFFF"
+                        fontSize="0.21"
+                        fontWeight="900"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        OPEN!
+                      </text>
+                    </g>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+          </g>
+
+          {/* Upright Yard Labels above each visual yard */}
+          {YARDS.map((yard) => {
+            const meta = YARD_PLAYER_META[yard.color];
+            const isParticipating = !activePlayerSet || activePlayerSet.has(yard.color);
+            const labelText = isPartnerMode
+              ? `Player ${meta.playerNum} · ${meta.team}`
+              : `Player ${meta.playerNum}`;
+            const center = rotateBoardPoint(yard.x + 3, yard.y + 3, boardRotationDeg);
+
+            return (
+              <text
+                key={`label-${yard.color}`}
+                x={center.x}
+                y={center.y - 2.53}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#FFFFFF"
+                stroke="rgba(15, 23, 42, 0.58)"
+                strokeWidth="0.095"
+                paintOrder="stroke"
+                fontSize="0.44"
+                fontWeight="800"
+                letterSpacing="0.015"
+                opacity={isParticipating ? 1 : 0.42}
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {labelText}
+              </text>
+            );
+          })}
+
           {/* Active & Stationary Game Tokens */}
           {sortedTokens.map((token) => {
-            const layout = getTokenVisualLayout(token, tokens);
+            const rawLayout = getTokenVisualLayout(token, tokens);
+            const rotatedPos = rotateBoardPoint(rawLayout.x, rawLayout.y, boardRotationDeg);
+            const layout = { ...rawLayout, x: rotatedPos.x, y: rotatedPos.y };
             const p = COLOR_PALETTE[token.color];
             const isPlayable = isHumanTurn && validSet.has(token.id);
             const isHidden = hiddenSet.has(token.id);
@@ -605,12 +729,13 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             YARDS.map((yard) => {
               const emoji = houseEmojis[yard.color];
               if (!emoji) return null;
+              const center = rotateBoardPoint(yard.x + 3, yard.y + 3, boardRotationDeg);
               return (
                 <HouseYardEmoji
                   key={`emoji-${yard.color}-${emoji.id}`}
                   color={yard.color}
-                  cx={yard.x + 3}
-                  cy={yard.y + 3}
+                  cx={center.x}
+                  cy={center.y}
                   emoji={emoji}
                 />
               );

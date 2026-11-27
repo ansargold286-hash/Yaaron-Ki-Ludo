@@ -10,6 +10,15 @@ export type LanMessage =
   | { type: 'HELLO'; playerId: string; playerName: string }
   | { type: 'ROSTER'; peers: SeatIdentity[] }
   | {
+      type: 'START_MATCH_REQUEST';
+      matchId: string;
+      requesterId: string;
+      playerCount: 2 | 3 | 4;
+      players: PlayerColor[];
+      seatAssignments: Partial<Record<PlayerColor, SeatIdentity>>;
+      tokenStyle: TokenStyle;
+    }
+  | {
       type: 'MATCH_START';
       matchId: string;
       playerCount: 2 | 3 | 4;
@@ -40,6 +49,7 @@ export type LanMessage =
       tokenId: string;
       rollValue: number;
     }
+  | { type: 'REMATCH_REQUEST'; playerId: string }
   | { type: 'REMATCH'; matchId: string }
   | { type: 'EXIT_MATCH'; playerId: string };
 

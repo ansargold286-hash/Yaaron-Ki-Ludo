@@ -13,18 +13,25 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { APP_VERSION, TokenStyle } from '../game/ludoConfig';
+import { APP_VERSION, ComputerRuleMode, TokenStyle } from '../game/ludoConfig';
 import { CoinPlusModal } from './CoinPlusModal';
 import { PassPlayFlowScreens } from './PassPlayFlowScreens';
 
 type PassPlayStyle = 'INDIVIDUAL' | 'PARTNER';
-type MenuStep = 'MAIN_MODE' | 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS' | 'WIFI_IDS';
+type MenuStep =
+  | 'MAIN_MODE'
+  | 'PASS_STYLE'
+  | 'PASS_PLAYERS'
+  | 'COMPUTER_RULE'
+  | 'PASS_TOKENS'
+  | 'WIFI_IDS';
 type PlayMode = 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
 type HomeModal = 'SETTINGS' | 'RANKINGS' | 'MORE' | 'COINS' | 'SPIN_ROLLER' | 'PROFILE' | null;
 
 export interface PlayerProfileStats {
   name: string;
   playerId: string;
+  profileSet?: boolean;
   stars: number;
   coins: number;
   matchesPlayed: number;
@@ -37,6 +44,7 @@ interface HomeScreenProps {
   playMode: PlayMode;
   passPlayStyle: PassPlayStyle;
   selectedPlayerCount: 2 | 3 | 4;
+  computerRuleMode: ComputerRuleMode;
   tokenStyle: TokenStyle;
   stakeAmount: number;
   muted: boolean;
@@ -59,6 +67,9 @@ interface HomeScreenProps {
   onChangeStake: (stake: number) => void;
   onConfirmPlayerCount: () => void;
   onBackFromPlayers: () => void;
+  onChangeComputerRuleMode: (mode: ComputerRuleMode) => void;
+  onConfirmComputerRule: () => void;
+  onBackFromComputerRule: () => void;
   onConfirmTokenStyle: () => void;
   onBackFromTokens: () => void;
   onChangeWifiFriendId: (index: number, value: string) => void;
@@ -77,6 +88,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   playMode,
   passPlayStyle,
   selectedPlayerCount,
+  computerRuleMode,
   tokenStyle,
   stakeAmount,
   muted,
@@ -99,6 +111,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onChangeStake,
   onConfirmPlayerCount,
   onBackFromPlayers,
+  onChangeComputerRuleMode,
+  onConfirmComputerRule,
+  onBackFromComputerRule,
   onConfirmTokenStyle,
   onBackFromTokens,
   onChangeWifiFriendId,
@@ -113,13 +128,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [activeModal, setActiveModal] = useState<HomeModal>(null);
   const [nameDraft, setNameDraft] = useState(profile.name);
+  const [nameError, setNameError] = useState('');
   const [savedFlash, setSavedFlash] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   const openModal = (modal: HomeModal) => {
     onPlayClickSound(1);
     if (modal === 'PROFILE' || modal === 'SETTINGS') {
-      setNameDraft(profile.name);
+      setNameDraft(profile.profileSet ? profile.name : profile.name === 'Player' ? '' : profile.name);
+      setNameError('');
       setSavedFlash(false);
       setCopiedId(false);
     }
@@ -152,6 +169,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           playMode={playMode}
           passPlayStyle={passPlayStyle}
           selectedPlayerCount={selectedPlayerCount}
+          computerRuleMode={computerRuleMode}
           tokenStyle={tokenStyle}
           stakeAmount={stakeAmount}
           profile={profile}
@@ -178,6 +196,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onChangeStake={onChangeStake}
           onConfirmPlayerCount={onConfirmPlayerCount}
           onBackFromPlayers={onBackFromPlayers}
+          onChangeComputerRuleMode={onChangeComputerRuleMode}
+          onConfirmComputerRule={onConfirmComputerRule}
+          onBackFromComputerRule={onBackFromComputerRule}
           onSelectTokenStyle={onSelectTokenStyle}
           onConfirmTokenStyle={onConfirmTokenStyle}
           onBackFromTokens={onBackFromTokens}
@@ -1061,6 +1082,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <CoinPlusModal
           mode={activeModal === 'SPIN_ROLLER' ? 'SPIN_ROLLER' : 'CHOICE'}
           coins={profile.coins}
+          isProfileSet={Boolean(profile.profileSet)}
           onSelectProfileSetup={() => openModal('PROFILE')}
           onOpenSpinRoller={() => openModal('SPIN_ROLLER')}
           onWinSpinCoins={(amount) => onClaimBonusCoins(amount)}
@@ -1113,14 +1135,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       id="player-name-input"
                       type="text"
                       maxLength={16}
+                      placeholder="Enter your name"
                       value={nameDraft}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                      className="min-h-[42px] flex-1 rounded-xl border border-white/25 bg-slate-950/60 px-3 text-sm font-semibold text-white focus:border-[#FACC15] focus:outline-none"
+                      onChange={(e) => {
+                        setNameDraft(e.target.value);
+                        if (nameError) setNameError('');
+                      }}
+                      className="min-h-[42px] flex-1 rounded-xl border border-white/25 bg-slate-950/60 px-3 text-sm font-semibold text-white placeholder:text-slate-400 focus:border-[#FACC15] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        void onSaveProfile(nameDraft.trim() || 'Player').then(() => {
+                        const trimmedName = nameDraft.trim();
+                        if (!trimmedName) {
+                          setNameError('Enter your name first to save & unlock Spin.');
+                          onPlayClickSound(0);
+                          return;
+                        }
+                        setNameError('');
+                        void onSaveProfile(trimmedName).then(() => {
                           setSavedFlash(true);
                           window.setTimeout(() => setSavedFlash(false), 2000);
                         });
@@ -1131,6 +1164,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       {savedFlash ? 'Saved!' : 'Save'}
                     </button>
                   </div>
+                  {nameError && (
+                    <p className="mt-1.5 text-[11px] font-bold text-rose-300">
+                      {nameError}
+                    </p>
+                  )}
+                  {savedFlash && (
+                    <p className="mt-1.5 text-[11px] font-bold text-emerald-300">
+                      Profile saved! Spin Roller is now unlocked.
+                    </p>
+                  )}
                 </div>
 
                 {/* Automatic Per-Device Player ID */}

@@ -42,22 +42,38 @@ export function getOuterTrackIndex(color: PlayerColor, progress: number): number
   return (START_TRACK_INDEX[color] + progress) % 52;
 }
 
+export function getMaxProgressForColor(
+  color: PlayerColor,
+  blockedColors?: ReadonlySet<PlayerColor> | readonly PlayerColor[]
+): number {
+  if (!blockedColors) return 56;
+  const isBlocked = Array.isArray(blockedColors)
+    ? blockedColors.includes(color)
+    : (blockedColors as ReadonlySet<PlayerColor>).has(color);
+  return isBlocked ? 50 : 56;
+}
+
 export function getValidMoveTokenIds(
   tokens: TokenState[],
   color: PlayerColor,
-  diceValue: number
+  diceValue: number,
+  maxProgress = 56
 ): string[] {
   return tokens
     .filter((t) => t.color === color)
     .filter((t) => {
       if (t.progress === -1) return diceValue === 6;
-      if (t.progress >= 56) return false;
-      return t.progress + diceValue <= 56;
+      if (t.progress >= maxProgress) return false;
+      return t.progress + diceValue <= maxProgress;
     })
     .map((t) => t.id);
 }
 
-export function getValidRollsForToken(token: TokenState, pendingRolls: number[]): number[] {
+export function getValidRollsForToken(
+  token: TokenState,
+  pendingRolls: number[],
+  maxProgress = 56
+): number[] {
   const seen = new Set<number>();
   const valid: number[] = [];
   for (const roll of pendingRolls) {
@@ -65,7 +81,7 @@ export function getValidRollsForToken(token: TokenState, pendingRolls: number[])
     const isLegal =
       token.progress === -1
         ? roll === 6
-        : token.progress < 56 && token.progress + roll <= 56;
+        : token.progress < maxProgress && token.progress + roll <= maxProgress;
     if (isLegal) {
       seen.add(roll);
       valid.push(roll);
@@ -77,11 +93,12 @@ export function getValidRollsForToken(token: TokenState, pendingRolls: number[])
 export function getValidTokenIdsForRolls(
   tokens: TokenState[],
   color: PlayerColor,
-  pendingRolls: number[]
+  pendingRolls: number[],
+  maxProgress = 56
 ): string[] {
   if (pendingRolls.length === 0) return [];
   return tokens
-    .filter((t) => t.color === color && getValidRollsForToken(t, pendingRolls).length > 0)
+    .filter((t) => t.color === color && getValidRollsForToken(t, pendingRolls, maxProgress).length > 0)
     .map((t) => t.id);
 }
 
@@ -272,7 +289,8 @@ function evaluateSingleBotMove(
   tokens: TokenState[],
   token: TokenState,
   roll: number,
-  isPartnerMode = false
+  isPartnerMode = false,
+  isHomeBlocked = false
 ): number {
   const color = token.color;
   const nextProgress = token.progress === -1 ? 0 : token.progress + roll;
@@ -289,7 +307,7 @@ function evaluateSingleBotMove(
     score += 155;
   }
 
-  // 2. Capture opponent(s) on non-safe outer tile (prioritizing advanced opponent pawns)
+  // 2. Capture opponent(s) on non-safe outer tile (extra urgency when home path is blocked)
   let capturedTargets: TokenState[] = [];
   if (nextTrackIdx !== null && !SAFE_TRACK_INDICES.has(nextTrackIdx)) {
     capturedTargets = tokens.filter(
@@ -302,7 +320,7 @@ function evaluateSingleBotMove(
         (sum, v) => sum + 115 + Math.max(0, v.progress) * 1.35,
         0
       );
-      score += victimValue;
+      score += victimValue + (isHomeBlocked ? 150 : 0);
     }
   }
 
@@ -399,32 +417,37 @@ export function chooseBotMove(
   tokens: TokenState[],
   color: PlayerColor,
   pendingRolls: number[],
-  isPartnerMode = false
+  isPartnerMode = false,
+  isHomeBlocked = false
 ): { tokenId: string; rollValue: number } | null {
+  const maxProgress = isHomeBlocked ? 50 : 56;
   const playerTokens = tokens.filter((t) => t.color === color);
   let bestMove: { tokenId: string; rollValue: number } | null = null;
   let bestScore = -Infinity;
 
   for (const token of playerTokens) {
-    const validRolls = getValidRollsForToken(token, pendingRolls);
+    const validRolls = getValidRollsForToken(token, pendingRolls, maxProgress);
     for (const roll of validRolls) {
-      let score = evaluateSingleBotMove(tokens, token, roll, isPartnerMode);
+      let score = evaluateSingleBotMove(tokens, token, roll, isPartnerMode, isHomeBlocked);
 
       // 2-ply lookahead across remaining pending rolls when holding multiple rolls (e.g. [6, 3])
       if (pendingRolls.length > 1) {
         const removeIdx = pendingRolls.indexOf(roll);
         const remainingRolls = pendingRolls.filter((_, idx) => idx !== removeIdx);
         const simResolution = applyTokenMove(tokens, token.id, roll, isPartnerMode);
+        const followUpBlocked = isHomeBlocked && simResolution.capturedTokenIds.length === 0;
+        const followUpMax = followUpBlocked ? 50 : 56;
         const followUpCandidates = simResolution.updatedTokens.filter((t) => t.color === color);
 
         let bestFollowUp = 0;
         for (const nextToken of followUpCandidates) {
-          for (const nextRoll of getValidRollsForToken(nextToken, remainingRolls)) {
+          for (const nextRoll of getValidRollsForToken(nextToken, remainingRolls, followUpMax)) {
             const followScore = evaluateSingleBotMove(
               simResolution.updatedTokens,
               nextToken,
               nextRoll,
-              isPartnerMode
+              isPartnerMode,
+              followUpBlocked
             );
             if (followScore > bestFollowUp) {
               bestFollowUp = followScore;
@@ -449,9 +472,11 @@ export function shouldBotRollAgain(
   color: PlayerColor,
   pendingRolls: number[],
   consecutiveSixes: number,
-  isPartnerMode = false
+  isPartnerMode = false,
+  isHomeBlocked = false
 ): boolean {
-  const validIds = getValidTokenIdsForRolls(tokens, color, pendingRolls);
+  const maxProgress = isHomeBlocked ? 50 : 56;
+  const validIds = getValidTokenIdsForRolls(tokens, color, pendingRolls, maxProgress);
   if (validIds.length === 0) return true;
 
   // After 1 six (0% triple-6 forfeit risk), almost always roll again to build [6, x] combos,
@@ -462,11 +487,17 @@ export function shouldBotRollAgain(
 
   // On 2 consecutive sixes, rolling a 3rd six forfeits everything.
   // A thoughtful human keeps a strong move (capture / home / escaping danger) instead of risking forfeit.
-  const best = chooseBotMove(tokens, color, pendingRolls, isPartnerMode);
+  const best = chooseBotMove(tokens, color, pendingRolls, isPartnerMode, isHomeBlocked);
   if (best) {
     const bestToken = tokens.find((t) => t.id === best.tokenId);
     if (bestToken) {
-      const score = evaluateSingleBotMove(tokens, bestToken, best.rollValue, isPartnerMode);
+      const score = evaluateSingleBotMove(
+        tokens,
+        bestToken,
+        best.rollValue,
+        isPartnerMode,
+        isHomeBlocked
+      );
       if (score >= 95) return false;
     }
   }
@@ -537,17 +568,18 @@ export function getSingleAutoMoveTarget(
   tokens: TokenState[],
   color: PlayerColor,
   pendingRolls: number[],
-  canRollAgain: boolean
+  canRollAgain: boolean,
+  maxProgress = 56
 ): { tokenId: string; rollValue: number } | null {
   if (canRollAgain || pendingRolls.length === 0) return null;
 
-  const validIds = getValidTokenIdsForRolls(tokens, color, pendingRolls);
+  const validIds = getValidTokenIdsForRolls(tokens, color, pendingRolls, maxProgress);
   if (validIds.length !== 1) return null;
 
   const onlyToken = tokens.find((t) => t.id === validIds[0]);
   if (!onlyToken || onlyToken.progress < 0) return null;
 
-  const validRolls = getValidRollsForToken(onlyToken, pendingRolls);
+  const validRolls = getValidRollsForToken(onlyToken, pendingRolls, maxProgress);
   if (validRolls.length !== 1) return null;
 
   return { tokenId: onlyToken.id, rollValue: validRolls[0] };

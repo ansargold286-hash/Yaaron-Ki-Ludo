@@ -346,8 +346,80 @@
   animation: emoji-cool-groove 760ms ease-in-out infinite;
 }
 
+@keyframes block-break-left {
+  0% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-0.75px, -0.45px) rotate(-28deg) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes block-break-right {
+  0% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0.75px, 0.35px) rotate(28deg) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes block-shockwave {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(1.7);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes block-unlock-badge {
+  0% {
+    transform: translateY(0.15px) scale(0.45);
+    opacity: 0;
+  }
+  22% {
+    transform: translateY(-0.08px) scale(1.12);
+    opacity: 1;
+  }
+  78% {
+    transform: translateY(-0.22px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-0.42px) scale(0.88);
+    opacity: 0;
+  }
+}
+
 .animate-emoji-happy {
   animation: emoji-happy-jump 540ms ease-in-out infinite;
+}
+
+.animate-block-break-left {
+  animation: block-break-left 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-block-break-right {
+  animation: block-break-right 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-block-shockwave {
+  animation: block-shockwave 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-block-unlock-badge {
+  animation: block-unlock-badge 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -368,7 +440,11 @@
   .animate-emoji-tear,
   .animate-emoji-angry,
   .animate-emoji-cool,
-  .animate-emoji-happy {
+  .animate-emoji-happy,
+  .animate-block-break-left,
+  .animate-block-break-right,
+  .animate-block-shockwave,
+  .animate-block-unlock-badge {
     animation: none;
   }
 }

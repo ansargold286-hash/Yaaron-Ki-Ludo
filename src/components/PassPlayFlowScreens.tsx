@@ -4,17 +4,30 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Lock,
   Minus,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Star,
   Wifi,
 } from 'lucide-react';
-import { APP_VERSION, COLOR_PALETTE, PlayerColor, TokenStyle } from '../game/ludoConfig';
+import {
+  APP_VERSION,
+  COLOR_PALETTE,
+  ComputerRuleMode,
+  PlayerColor,
+  TokenStyle,
+} from '../game/ludoConfig';
 import type { PlayerProfileStats } from './HomeScreen';
 
 type PassPlayStyle = 'INDIVIDUAL' | 'PARTNER';
-type PassFlowStep = 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS' | 'WIFI_IDS';
+type PassFlowStep =
+  | 'PASS_STYLE'
+  | 'PASS_PLAYERS'
+  | 'COMPUTER_RULE'
+  | 'PASS_TOKENS'
+  | 'WIFI_IDS';
 type PlayMode = 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
 
 const MIN_STAKE = 10;
@@ -37,6 +50,7 @@ interface PassPlayFlowScreensProps {
   playMode: PlayMode;
   passPlayStyle: PassPlayStyle;
   selectedPlayerCount: 2 | 3 | 4;
+  computerRuleMode: ComputerRuleMode;
   tokenStyle: TokenStyle;
   stakeAmount: number;
   profile: PlayerProfileStats;
@@ -55,6 +69,9 @@ interface PassPlayFlowScreensProps {
   onChangeStake: (stake: number) => void;
   onConfirmPlayerCount: () => void;
   onBackFromPlayers: () => void;
+  onChangeComputerRuleMode: (mode: ComputerRuleMode) => void;
+  onConfirmComputerRule: () => void;
+  onBackFromComputerRule: () => void;
   onSelectTokenStyle: (style: TokenStyle) => void;
   onConfirmTokenStyle: () => void;
   onBackFromTokens: () => void;
@@ -277,6 +294,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
   playMode,
   passPlayStyle,
   selectedPlayerCount,
+  computerRuleMode,
   tokenStyle,
   stakeAmount,
   profile,
@@ -295,6 +313,9 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
   onChangeStake,
   onConfirmPlayerCount,
   onBackFromPlayers,
+  onChangeComputerRuleMode,
+  onConfirmComputerRule,
+  onBackFromComputerRule,
   onSelectTokenStyle,
   onConfirmTokenStyle,
   onBackFromTokens,
@@ -309,8 +330,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
 }) => {
   const [copiedId, setCopiedId] = useState(false);
   const [showManualIp, setShowManualIp] = useState(false);
-  const isStep2 = step === 'PASS_PLAYERS' || step === 'PASS_TOKENS' || step === 'WIFI_IDS';
+  const isStep2 =
+    step === 'PASS_PLAYERS' ||
+    step === 'COMPUTER_RULE' ||
+    step === 'PASS_TOKENS' ||
+    step === 'WIFI_IDS';
   const isPlayersStep = step === 'PASS_PLAYERS';
+  const isComputerRuleStep = step === 'COMPUTER_RULE';
   const isTokensStep = step === 'PASS_TOKENS';
   const isWifiIdsStep = step === 'WIFI_IDS';
   const displayName = profile.name === 'Player' ? 'Player 1' : profile.name;
@@ -1143,6 +1169,242 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                 </>
               )}
 
+              {/* STEP 2.5 (COMPUTER MODE): NORMAL MODE VS BLOCK RULE */}
+              {isComputerRuleStep && (
+                <>
+                  {/* Purple & Gold Banner Header */}
+                  <div
+                    className="-mt-1 w-[92%] rounded-full p-[2px] shadow-[0_6px_14px_rgba(0,0,0,0.5)]"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="rounded-full py-1.5 text-center"
+                      style={{
+                        background: 'linear-gradient(180deg, #6D28D9 0%, #4C1D95 55%, #2E1065 100%)',
+                      }}
+                    >
+                      <h2
+                        className="text-[20px] sm:text-[22px] font-black tracking-wide text-[#FDE047] drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Game Rule
+                      </h2>
+                    </div>
+                  </div>
+
+                  <p className="mt-1.5 text-center text-[12px] sm:text-[13px] font-semibold text-white">
+                    {selectedPlayerCount} Players · Choose how to unlock home
+                  </p>
+
+                  {/* Gold Ornament Divider — ★ — */}
+                  <div className="my-1 flex w-44 items-center justify-center gap-2">
+                    <span className="h-[1.5px] flex-1 bg-gradient-to-r from-transparent to-[#FACC15]" />
+                    <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FEF08A]" />
+                    <span className="h-[1.5px] flex-1 bg-gradient-to-l from-transparent to-[#FACC15]" />
+                  </div>
+
+                  {/* Two Selectable Rule Cards: Normal Mode vs Block Rule */}
+                  <div
+                    className="mt-1 flex w-full flex-col gap-2"
+                    role="radiogroup"
+                    aria-label="Computer game mode rule"
+                  >
+                    {/* Option 1: Normal Mode */}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={computerRuleMode === 'NORMAL'}
+                      onClick={() => {
+                        onPlayClickSound(0);
+                        onChangeComputerRuleMode('NORMAL');
+                      }}
+                      className="w-full cursor-pointer rounded-[18px] p-[2px] text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                      style={{
+                        background:
+                          computerRuleMode === 'NORMAL'
+                            ? 'linear-gradient(180deg, #FEF08A 0%, #F59E0B 100%)'
+                            : 'linear-gradient(180deg, #FACC15 0%, #92400E 100%)',
+                      }}
+                    >
+                      <div
+                        className={[
+                          'flex items-center justify-between gap-2.5 rounded-[16px] px-3 py-2.5',
+                          computerRuleMode === 'NORMAL'
+                            ? 'bg-gradient-to-b from-[#FFFDF7] to-[#FEF3C7] text-slate-900 shadow-inner'
+                            : 'bg-gradient-to-b from-[#081F5C] to-[#04123D] text-white',
+                        ].join(' ')}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={[
+                              'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border shadow-sm',
+                              computerRuleMode === 'NORMAL'
+                                ? 'border-emerald-600/40 bg-emerald-500 text-white'
+                                : 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300',
+                            ].join(' ')}
+                          >
+                            <ShieldCheck className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <span
+                              className="block text-[14.5px] font-black leading-tight"
+                              style={{ fontFamily: 'var(--font-display)' }}
+                            >
+                              Normal Mode
+                            </span>
+                            <span
+                              className={[
+                                'mt-0.5 block text-[11px] font-medium leading-snug',
+                                computerRuleMode === 'NORMAL' ? 'text-slate-700' : 'text-sky-200',
+                              ].join(' ')}
+                            >
+                              Standard Ludo gameplay as usual
+                            </span>
+                          </div>
+                        </div>
+
+                        <span
+                          className={[
+                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2',
+                            computerRuleMode === 'NORMAL'
+                              ? 'border-[#92400E] bg-gradient-to-b from-[#FDE047] to-[#F59E0B] text-slate-950 shadow-sm'
+                              : 'border-sky-300/60 bg-transparent',
+                          ].join(' ')}
+                        >
+                          {computerRuleMode === 'NORMAL' && <Check className="h-3.5 w-3.5 stroke-[3.2]" />}
+                        </span>
+                      </div>
+                    </button>
+
+                    {/* Option 2: Block Rule */}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={computerRuleMode === 'BLOCK'}
+                      onClick={() => {
+                        onPlayClickSound(2);
+                        onChangeComputerRuleMode('BLOCK');
+                      }}
+                      className="w-full cursor-pointer rounded-[18px] p-[2px] text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                      style={{
+                        background:
+                          computerRuleMode === 'BLOCK'
+                            ? 'linear-gradient(180deg, #FEF08A 0%, #F59E0B 100%)'
+                            : 'linear-gradient(180deg, #FACC15 0%, #92400E 100%)',
+                      }}
+                    >
+                      <div
+                        className={[
+                          'flex items-center justify-between gap-2.5 rounded-[16px] px-3 py-2.5',
+                          computerRuleMode === 'BLOCK'
+                            ? 'bg-gradient-to-b from-[#FFFDF7] to-[#FEF3C7] text-slate-900 shadow-inner'
+                            : 'bg-gradient-to-b from-[#081F5C] to-[#04123D] text-white',
+                        ].join(' ')}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={[
+                              'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border shadow-sm',
+                              computerRuleMode === 'BLOCK'
+                                ? 'border-amber-600/45 bg-gradient-to-b from-[#F59E0B] to-[#D97706] text-white'
+                                : 'border-amber-400/45 bg-amber-500/20 text-amber-300',
+                            ].join(' ')}
+                          >
+                            <Lock className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <span
+                              className="block text-[14.5px] font-black leading-tight"
+                              style={{ fontFamily: 'var(--font-display)' }}
+                            >
+                              Block Rule
+                            </span>
+                            <span
+                              className={[
+                                'mt-0.5 block text-[11px] font-medium leading-snug',
+                                computerRuleMode === 'BLOCK' ? 'text-slate-700' : 'text-sky-200',
+                              ].join(' ')}
+                            >
+                              Home stays blocked until 1 capture
+                            </span>
+                          </div>
+                        </div>
+
+                        <span
+                          className={[
+                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2',
+                            computerRuleMode === 'BLOCK'
+                              ? 'border-[#92400E] bg-gradient-to-b from-[#FDE047] to-[#F59E0B] text-slate-950 shadow-sm'
+                              : 'border-sky-300/60 bg-transparent',
+                          ].join(' ')}
+                        >
+                          {computerRuleMode === 'BLOCK' && <Check className="h-3.5 w-3.5 stroke-[3.2]" />}
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Glossy Green Gold-Bordered "Next >" Button */}
+                  <button
+                    type="button"
+                    onClick={onConfirmComputerRule}
+                    className="group mt-2.5 w-[90%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="relative flex min-h-[40px] w-full items-center justify-center overflow-hidden rounded-full px-6"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
+                        boxShadow: 'inset 0 2px 3px rgba(255,255,255,0.45)',
+                      }}
+                    >
+                      <span
+                        className="text-[18px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Next
+                      </span>
+                      <ChevronRight className="absolute right-5 h-6 w-6 stroke-[3.2] text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)] transition-transform duration-150 group-hover:translate-x-0.5" />
+                    </div>
+                  </button>
+
+                  {/* Glossy Purple Gold-Bordered "< Back" Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlayClickSound(0);
+                      onBackFromComputerRule();
+                    }}
+                    className="group mt-1.5 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="flex min-h-[35px] w-full items-center justify-center gap-2 rounded-full px-6"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, #D946EF 0%, #9319BD 52%, #5B0B7A 100%)',
+                        boxShadow: 'inset 0 2px 3px rgba(255,255,255,0.42)',
+                      }}
+                    >
+                      <ChevronLeft className="h-4.5 w-4.5 stroke-[3.2] text-white" />
+                      <span
+                        className="text-[16px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(40,0,60,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Back
+                      </span>
+                    </div>
+                  </button>
+                </>
+              )}
+
               {/* STEP 3 (FRIENDS / PASS N PLAY): TOKEN STYLE SELECTION */}
               {isTokensStep && (
                 <>
@@ -1411,7 +1673,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                           Your Player ID
                         </span>
                         <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-extrabold text-[#FDE047]">
-                          {wifiIsHost ? 'Host' : `Host: ${wifiHostPlayerId || 'Auto'}`}
+                          {wifiIsHost ? 'Host · Any Can Start' : `Linked · Host ${wifiHostPlayerId || 'Auto'}`}
                         </span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-2">

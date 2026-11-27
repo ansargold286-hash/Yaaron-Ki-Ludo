@@ -335,6 +335,15 @@ class SoundEngine {
       this.playTone(freq, 0.15, 'triangle', 0.26, idx * 0.075, freq * 1.04);
     });
   }
+
+  playBlockBreak() {
+    // Crisp lock-shatter burst + bright rising unlock chime when Block Rule unlocks
+    this.playNoiseBurst(0.11, 2200, 1.4, 0.34, 0);
+    this.playTone(320, 0.14, 'sawtooth', 0.2, 0, 140);
+    [587.33, 783.99, 1046.5, 1318.5].forEach((freq, idx) => {
+      this.playTone(freq, 0.16, 'triangle', 0.22, 0.07 + idx * 0.055, freq * 1.04);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

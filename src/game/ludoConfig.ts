@@ -1,6 +1,7 @@
 export type PlayerColor = 'blue' | 'red' | 'green' | 'yellow';
 export type TokenStyle = 'CLASSIC' | 'PAWN_3D';
-export const APP_VERSION = 'V1.0.1.1';
+export type ComputerRuleMode = 'NORMAL' | 'BLOCK';
+export const APP_VERSION = 'V1.0.1.2';
 
 export interface GridPoint {
   row: number;
@@ -217,3 +218,57 @@ export const HOME_GOAL_ANCHOR: Record<PlayerColor, GridPoint> = {
   red: { row: 7.9, col: 7.0 },
   blue: { row: 7.0, col: 6.1 },
 };
+
+export type BoardRotationDeg = 0 | 90 | 180 | 270;
+
+export function getBoardRotationForBottomColor(bottomColor?: PlayerColor | null): BoardRotationDeg {
+  switch (bottomColor) {
+    case 'blue':
+      return 270;
+    case 'green':
+      return 180;
+    case 'yellow':
+      return 90;
+    case 'red':
+    default:
+      return 0;
+  }
+}
+
+export function rotateBoardPoint(
+  x: number,
+  y: number,
+  deg: BoardRotationDeg
+): { x: number; y: number } {
+  switch (deg) {
+    case 90:
+      return { x: 15 - y, y: x };
+    case 180:
+      return { x: 15 - x, y: 15 - y };
+    case 270:
+      return { x: y, y: 15 - x };
+    case 0:
+    default:
+      return { x, y };
+  }
+}
+
+export function getCornerColorsForRotation(deg: BoardRotationDeg): {
+  topLeft: PlayerColor;
+  topRight: PlayerColor;
+  bottomLeft: PlayerColor;
+  bottomRight: PlayerColor;
+} {
+  switch (deg) {
+    case 90:
+      return { topLeft: 'red', topRight: 'blue', bottomLeft: 'yellow', bottomRight: 'green' };
+    case 180:
+      return { topLeft: 'yellow', topRight: 'red', bottomLeft: 'green', bottomRight: 'blue' };
+    case 270:
+      return { topLeft: 'green', topRight: 'yellow', bottomLeft: 'blue', bottomRight: 'red' };
+    case 0:
+    default:
+      return { topLeft: 'blue', topRight: 'green', bottomLeft: 'red', bottomRight: 'yellow' };
+  }
+}
+

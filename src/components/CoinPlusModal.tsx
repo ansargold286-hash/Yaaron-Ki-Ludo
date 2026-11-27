@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Disc3, Sparkles, UserCheck, X } from 'lucide-react';
+import { Clock, Disc3, Lock, Sparkles, UserCheck, X } from 'lucide-react';
 
 const SPIN_WIN_STORAGE_KEY = 'yaaron_ki_ludo_last_spin_win_at_v1';
 const LAST_SPIN_INDEX_KEY = 'yaaron_ki_ludo_last_spin_index_v1';
@@ -71,6 +71,7 @@ function createSlicePath(cx: number, cy: number, r: number, startDeg: number, en
 interface CoinPlusModalProps {
   mode: 'CHOICE' | 'SPIN_ROLLER';
   coins: number;
+  isProfileSet: boolean;
   onSelectProfileSetup: () => void;
   onOpenSpinRoller: () => void;
   onWinSpinCoins: (amount: number) => void;
@@ -81,6 +82,7 @@ interface CoinPlusModalProps {
 export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
   mode,
   coins,
+  isProfileSet,
   onSelectProfileSetup,
   onOpenSpinRoller,
   onWinSpinCoins,
@@ -113,7 +115,7 @@ export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
   const isCooldownActive = remainingMs > 0;
 
   const handleStartSpin = () => {
-    if (spinning || isCooldownActive) return;
+    if (spinning || isCooldownActive || !isProfileSet) return;
 
     const prevIndex = readLastSpinIndex();
     const candidateIndices = WHEEL_SEGMENTS.map((_, idx) => idx).filter((idx) => idx !== prevIndex);
@@ -269,13 +271,24 @@ export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
                     >
                       Spin Roller
                     </span>
-                    <span className="rounded-full bg-slate-950/55 px-2 py-0.5 text-[10px] font-extrabold text-[#FEF08A] tabular-nums">
-                      {isCooldownActive ? formatCountdown(remainingMs) : 'Ready'}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/55 px-2 py-0.5 text-[10px] font-extrabold text-[#FEF08A] tabular-nums">
+                        {!isProfileSet ? (
+                          <>
+                            <Lock className="h-2.5 w-2.5 text-amber-300" />
+                            <span>Locked</span>
+                          </>
+                        ) : isCooldownActive ? (
+                          formatCountdown(remainingMs)
+                        ) : (
+                          'Ready'
+                        )}
+                      </span>
+                    </div>
+                    <span className="mt-0.5 block text-[11.5px] font-medium text-emerald-100">
+                      {!isProfileSet
+                        ? 'Set & save your profile first to unlock'
+                        : 'Win 5–100 coins · 1 win per hour'}
                     </span>
-                  </div>
-                  <span className="mt-0.5 block text-[11.5px] font-medium text-emerald-100">
-                    Win 5–100 coins · 1 win per hour
-                  </span>
                 </div>
               </div>
             </button>
@@ -398,8 +411,26 @@ export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
               </div>
             </div>
 
-            {/* Result or Cooldown Banner */}
-            {wonAmount !== null ? (
+            {/* Result, Profile Lock Prompt, or Cooldown Banner */}
+            {!isProfileSet ? (
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-rose-500/20 px-3.5 py-1.5 text-xs font-bold text-amber-100">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#FDE047]" />
+                  <span>Set &amp; save your profile first to unlock Spin!</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPlayClickSound(1);
+                    onSelectProfileSetup();
+                  }}
+                  className="cursor-pointer rounded-full border border-[#FEF08A] bg-gradient-to-b from-[#3B82F6] to-[#1D4ED8] px-4 py-1.5 text-xs font-extrabold text-white shadow-md transition-transform hover:scale-105 active:scale-95"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  Go to Set Profile
+                </button>
+              </div>
+            ) : wonAmount !== null ? (
               <div className="flex items-center gap-1.5 rounded-full border border-emerald-300/70 bg-emerald-500/20 px-3.5 py-1 text-sm font-extrabold text-emerald-200">
                 <Sparkles className="h-4 w-4 text-[#FDE047]" />
                 <span>+{wonAmount} Coins Won!</span>
@@ -418,7 +449,7 @@ export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
             {/* Start Button */}
             <button
               type="button"
-              disabled={spinning || isCooldownActive}
+              disabled={spinning || isCooldownActive || !isProfileSet}
               onClick={handleStartSpin}
               className="w-full cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_18px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
               style={{
@@ -426,20 +457,27 @@ export const CoinPlusModal: React.FC<CoinPlusModalProps> = ({
               }}
             >
               <div
-                className="flex min-h-[44px] w-full items-center justify-center rounded-full px-5 text-base font-extrabold text-white drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.65)]"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 text-base font-extrabold text-white drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.65)]"
                 style={{
                   fontFamily: 'var(--font-display)',
                   background:
-                    spinning || isCooldownActive
+                    spinning || isCooldownActive || !isProfileSet
                       ? 'linear-gradient(180deg, #475569 0%, #1E293B 100%)'
                       : 'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
                 }}
               >
-                {spinning
-                  ? 'Spinning...'
-                  : isCooldownActive
-                    ? `Wait ${formatCountdown(remainingMs)}`
-                    : 'Start'}
+                {!isProfileSet ? (
+                  <>
+                    <Lock className="h-4 w-4 text-amber-300" />
+                    <span>Locked · Set Profile First</span>
+                  </>
+                ) : spinning ? (
+                  'Spinning...'
+                ) : isCooldownActive ? (
+                  `Wait ${formatCountdown(remainingMs)}`
+                ) : (
+                  'Start'
+                )}
               </div>
             </button>
           </div>
