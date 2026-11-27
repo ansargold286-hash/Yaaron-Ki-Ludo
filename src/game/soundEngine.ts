@@ -37,43 +37,11 @@ class SoundEngine {
     if (muted) {
       this.stopHeartbeat();
       this.stopDholBeat();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
     }
   }
 
   isMuted(): boolean {
     return this.muted;
-  }
-
-  private speakVoice(phrase: string) {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return;
-    }
-    try {
-      const synth = window.speechSynthesis;
-      synth.cancel();
-      const utterance = new SpeechSynthesisUtterance(phrase);
-      const voices = synth.getVoices();
-      const preferredVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith('hi')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ||
-        voices.find((v) => v.lang.toLowerCase() === 'en-in') ||
-        voices[0];
-      if (preferredVoice) {
-        utterance.voice = preferredVoice;
-        utterance.lang = preferredVoice.lang;
-      } else {
-        utterance.lang = 'hi-IN';
-      }
-      utterance.rate = 1.04;
-      utterance.pitch = 1.15;
-      utterance.volume = 0.92;
-      synth.speak(utterance);
-    } catch {
-      // Fallback safely to chime only
-    }
   }
 
   private playTone(
@@ -198,18 +166,16 @@ class SoundEngine {
   }
 
   playYardExitVoice() {
-    // Bold sparkle chime + yard-exit voice line
-    this.playTone(659.25, 0.08, 'triangle', 0.075, 0, 880);
-    this.playTone(987.77, 0.14, 'sine', 0.08, 0.06, 1174.66);
-    this.speakVoice('Main ab bahar aa gayi hoon, sab ke chhakke chhurwati hoon');
+    // Bold sparkle chime on yard exit (no AI speech voice)
+    this.playTone(659.25, 0.08, 'triangle', 0.14, 0, 880);
+    this.playTone(987.77, 0.14, 'sine', 0.16, 0.06, 1174.66);
   }
 
   playSafeSpot() {
-    // Bright protective shield chime
-    this.playTone(523.25, 0.1, 'sine', 0.08, 0);
-    this.playTone(659.25, 0.11, 'sine', 0.08, 0.06);
-    this.playTone(1046.5, 0.2, 'triangle', 0.09, 0.12);
-    this.speakVoice('Main safe ho gayi hoon');
+    // Bright protective shield chime (no AI speech voice)
+    this.playTone(523.25, 0.1, 'sine', 0.14, 0);
+    this.playTone(659.25, 0.11, 'sine', 0.14, 0.06);
+    this.playTone(1046.5, 0.2, 'triangle', 0.16, 0.12);
   }
 
   playTripleSixForfeit() {

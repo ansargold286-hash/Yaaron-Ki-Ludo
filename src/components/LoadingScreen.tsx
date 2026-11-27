@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { APP_VERSION } from '../game/ludoConfig';
 
 interface LoadingScreenProps {
   onComplete: () => void;
@@ -191,6 +192,12 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
             </text>
           </g>
         </svg>
+        <span
+          className="pointer-events-none absolute bottom-[max(8px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-slate-950/45 px-2.5 py-0.5 text-[10.5px] font-extrabold tracking-widest text-sky-200/90"
+          style={{ fontFamily: 'var(--font-display)' }}
+        >
+          {APP_VERSION}
+        </span>
       </div>
     </div>
   );

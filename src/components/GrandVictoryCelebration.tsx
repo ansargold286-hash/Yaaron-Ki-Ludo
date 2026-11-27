@@ -15,8 +15,9 @@ export interface CoinSettlementInfo {
 
 interface GrandVictoryCelebrationProps {
   winner: PlayerColor;
+  winnerName?: string;
   isPartnerMode: boolean;
-  playMode: 'COMPUTER' | 'PASS_N_PLAY';
+  playMode: 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
   stats: { turns: number; captures: number };
   coinSettlement: CoinSettlementInfo | null;
   canAffordReplay: boolean;
@@ -49,6 +50,7 @@ const FLYING_COIN_OFFSETS = [-52, -34, -18, 0, 18, 34, 52];
 
 export const GrandVictoryCelebration: React.FC<GrandVictoryCelebrationProps> = ({
   winner,
+  winnerName,
   isPartnerMode,
   playMode,
   stats,
@@ -93,11 +95,15 @@ export const GrandVictoryCelebration: React.FC<GrandVictoryCelebrationProps> = (
     ? winner === 'red' || winner === 'green'
       ? 'Red & Green Win!'
       : 'Blue & Yellow Win!'
-    : playMode === 'PASS_N_PLAY'
-      ? `${COLOR_DISPLAY_NAME[winner]} House Wins!`
-      : winner === 'red'
-        ? 'Victory! You Win!'
-        : `${PLAYER_LABELS[winner]} Wins`;
+    : playMode === 'WIFI_FRIENDS'
+      ? winnerName
+        ? `${winnerName} Wins!`
+        : `${COLOR_DISPLAY_NAME[winner]} House Wins!`
+      : playMode === 'PASS_N_PLAY'
+        ? `${COLOR_DISPLAY_NAME[winner]} House Wins!`
+        : winner === 'red'
+          ? 'Victory! You Win!'
+          : `${PLAYER_LABELS[winner]} Wins`;
 
   const didUserWin = coinSettlement ? coinSettlement.didUserWin : true;
 

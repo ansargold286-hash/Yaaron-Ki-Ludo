@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  Check,
   ChevronRight,
+  Copy,
   Crown,
   Plus,
   Settings,
@@ -8,18 +10,21 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from 'lucide-react';
-import { TokenStyle } from '../game/ludoConfig';
+import { APP_VERSION, TokenStyle } from '../game/ludoConfig';
+import { CoinPlusModal } from './CoinPlusModal';
 import { PassPlayFlowScreens } from './PassPlayFlowScreens';
 
 type PassPlayStyle = 'INDIVIDUAL' | 'PARTNER';
-type MenuStep = 'MAIN_MODE' | 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS';
-type PlayMode = 'COMPUTER' | 'PASS_N_PLAY';
-type HomeModal = 'SETTINGS' | 'RANKINGS' | 'MORE' | 'COINS' | 'PROFILE' | null;
+type MenuStep = 'MAIN_MODE' | 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS' | 'WIFI_IDS';
+type PlayMode = 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
+type HomeModal = 'SETTINGS' | 'RANKINGS' | 'MORE' | 'COINS' | 'SPIN_ROLLER' | 'PROFILE' | null;
 
 export interface PlayerProfileStats {
   name: string;
+  playerId: string;
   stars: number;
   coins: number;
   matchesPlayed: number;
@@ -36,8 +41,17 @@ interface HomeScreenProps {
   stakeAmount: number;
   muted: boolean;
   profile: PlayerProfileStats;
+  wifiFriendIds: string[];
+  wifiConnectedIds: string[];
+  wifiDiscoveredPeers: Record<string, { name: string; ip: string }>;
+  wifiLocalIp: string;
+  wifiHostPlayerId: string;
+  wifiManualHostIp: string;
+  wifiIsHost: boolean;
+  wifiStatusText: string;
   onSelectComputer: () => void;
   onOpenPassNPlay: () => void;
+  onOpenWifiFriends: () => void;
   onChangeMenuStep: (step: MenuStep) => void;
   onChangePassStyle: (style: PassPlayStyle) => void;
   onSelectPlayerCount: (count: 2 | 3 | 4) => void;
@@ -47,8 +61,13 @@ interface HomeScreenProps {
   onBackFromPlayers: () => void;
   onConfirmTokenStyle: () => void;
   onBackFromTokens: () => void;
+  onChangeWifiFriendId: (index: number, value: string) => void;
+  onChangeWifiManualIp: (ip: string) => void;
+  onReconnectWifi: () => void;
+  onConfirmWifiStart: () => void;
+  onBackFromWifiIds: () => void;
   onToggleMute: () => void;
-  onUpdateName: (name: string) => void;
+  onSaveProfile: (name: string) => Promise<void>;
   onClaimBonusCoins: (amount: number) => void;
   onPlayClickSound: (step?: number) => void;
 }
@@ -62,8 +81,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   stakeAmount,
   muted,
   profile,
+  wifiFriendIds,
+  wifiConnectedIds,
+  wifiDiscoveredPeers,
+  wifiLocalIp,
+  wifiHostPlayerId,
+  wifiManualHostIp,
+  wifiIsHost,
+  wifiStatusText,
   onSelectComputer,
   onOpenPassNPlay,
+  onOpenWifiFriends,
   onChangeMenuStep,
   onChangePassStyle,
   onSelectPlayerCount,
@@ -73,24 +101,40 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onBackFromPlayers,
   onConfirmTokenStyle,
   onBackFromTokens,
+  onChangeWifiFriendId,
+  onChangeWifiManualIp,
+  onReconnectWifi,
+  onConfirmWifiStart,
+  onBackFromWifiIds,
   onToggleMute,
-  onUpdateName,
+  onSaveProfile,
   onClaimBonusCoins,
   onPlayClickSound,
 }) => {
   const [activeModal, setActiveModal] = useState<HomeModal>(null);
   const [nameDraft, setNameDraft] = useState(profile.name);
-  const [coinClaimedNow, setCoinClaimedNow] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
 
   const openModal = (modal: HomeModal) => {
     onPlayClickSound(1);
     if (modal === 'PROFILE' || modal === 'SETTINGS') {
       setNameDraft(profile.name);
-    }
-    if (modal === 'COINS') {
-      setCoinClaimedNow(false);
+      setSavedFlash(false);
+      setCopiedId(false);
     }
     setActiveModal(modal);
+  };
+
+  const handleCopyPlayerId = async () => {
+    if (!profile.playerId) return;
+    try {
+      await navigator.clipboard?.writeText(profile.playerId);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
   };
 
   return (
@@ -111,6 +155,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           tokenStyle={tokenStyle}
           stakeAmount={stakeAmount}
           profile={profile}
+          wifiFriendIds={wifiFriendIds}
+          wifiConnectedIds={wifiConnectedIds}
+          wifiDiscoveredPeers={wifiDiscoveredPeers}
+          wifiLocalIp={wifiLocalIp}
+          wifiHostPlayerId={wifiHostPlayerId}
+          wifiManualHostIp={wifiManualHostIp}
+          wifiIsHost={wifiIsHost}
+          wifiStatusText={wifiStatusText}
           onChangePassStyle={onChangePassStyle}
           onNextFromStyle={() => {
             onPlayClickSound(1);
@@ -129,6 +181,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onSelectTokenStyle={onSelectTokenStyle}
           onConfirmTokenStyle={onConfirmTokenStyle}
           onBackFromTokens={onBackFromTokens}
+          onChangeWifiFriendId={onChangeWifiFriendId}
+          onChangeWifiManualIp={onChangeWifiManualIp}
+          onReconnectWifi={onReconnectWifi}
+          onConfirmWifiStart={onConfirmWifiStart}
+          onBackFromWifiIds={onBackFromWifiIds}
           onOpenProfile={() => openModal('PROFILE')}
           onOpenCoins={() => openModal('COINS')}
           onPlayClickSound={onPlayClickSound}
@@ -199,26 +256,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </svg>
 
       {/* Main Responsive Vertical Mobile-First Container */}
-      <div className="relative z-10 flex h-full w-full max-w-[440px] flex-col justify-between pt-3 pb-0">
+      <div className="relative z-10 flex h-full w-full max-w-[440px] flex-col justify-between pt-[max(6px,env(safe-area-inset-top))] pb-0">
         {/* TOP HUD BAR: Player Avatar Pill (Left) + Coins Pill (Right) */}
-        <header className="flex items-center justify-between px-3.5 pt-0.5">
+        <header className="flex w-full items-center justify-between gap-1.5 px-2.5 pt-0.5">
           {/* Left Profile Pill */}
           <button
             type="button"
             onClick={() => openModal('PROFILE')}
             aria-label={`Player profile: ${profile.name}, ${profile.stars} stars`}
-            className="group relative flex cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
+            className="group relative flex shrink-0 origin-left scale-[0.9] sm:scale-100 cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
           >
             {/* Dark gold-rimmed capsule */}
-            <div className="ml-6 flex h-[42px] min-w-[116px] flex-col justify-center rounded-r-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-8 pr-4 text-left shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:brightness-110">
+            <div className="ml-5 flex h-[36px] min-w-[92px] flex-col justify-center rounded-r-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-6.5 pr-3 text-left shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:brightness-110">
               <span
-                className="max-w-[84px] truncate text-[14px] font-bold leading-tight text-white"
+                className="max-w-[74px] truncate text-[12.5px] font-bold leading-tight text-white"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 {profile.name}
               </span>
-              <span className="flex items-center gap-1 text-[12px] font-bold leading-tight text-white tabular-nums">
-                <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
+              <span className="flex items-center gap-1 text-[11px] font-bold leading-tight text-white tabular-nums">
+                <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
                 <span>{profile.stars}</span>
               </span>
             </div>
@@ -228,7 +285,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {/* Tiny crown perched above avatar */}
               <svg
                 viewBox="0 0 28 18"
-                className="absolute -top-2.5 left-1/2 z-20 h-3.5 w-5 -translate-x-1/2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+                className="absolute -top-2 left-1/2 z-20 h-3 w-4.5 -translate-x-1/2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
                 aria-hidden="true"
               >
                 <path
@@ -239,13 +296,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 />
               </svg>
               <div
-                className="relative flex h-[50px] w-[50px] items-center justify-center rounded-full border-[2.5px] border-[#FACC15] shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
+                className="relative flex h-[42px] w-[42px] items-center justify-center rounded-full border-[2.2px] border-[#FACC15] shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
                 style={{
                   background: 'radial-gradient(circle at 35% 30%, #3B82F6 0%, #1D4ED8 60%, #1E3A8A 100%)',
                 }}
               >
                 {/* Crisp white/silver user silhouette */}
-                <svg viewBox="0 0 40 40" className="h-9 w-9" aria-hidden="true">
+                <svg viewBox="0 0 40 40" className="h-7 w-7" aria-hidden="true">
                   <defs>
                     <linearGradient id="avatarSil" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#FFFFFF" />
@@ -262,25 +319,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           </button>
 
-          {/* Top-center Game Name */}
-          <span
-            className="pointer-events-none select-none px-1 text-center text-[11.5px] font-extrabold leading-[1.08] tracking-wide text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            Yaaron Ki Ludo
-          </span>
+          {/* Top-center Game Name & Version */}
+          <div className="pointer-events-none flex min-w-0 flex-1 flex-col items-center select-none px-0.5 text-center">
+            <span
+              className="w-full truncate text-[11px] sm:text-[11.5px] font-extrabold leading-[1.08] tracking-wide text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Yaaron Ki Ludo
+            </span>
+            <span className="text-[8.5px] font-extrabold tracking-widest text-sky-200/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              {APP_VERSION}
+            </span>
+          </div>
 
           {/* Right Coin Pill */}
-          <div className="relative flex items-center">
+          <div className="relative flex shrink-0 origin-right scale-[0.9] sm:scale-100 items-center">
             <button
               type="button"
               onClick={() => openModal('COINS')}
-              aria-label={`Coins balance ${profile.coins}, click to get bonus coins`}
+              aria-label={`Coins balance ${profile.coins}, tap plus for profile or spin roller`}
               className="group relative flex cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
             >
               {/* Gold coin emblem on left */}
               <div
-                className="z-10 flex h-[36px] w-[36px] items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[18px] font-black text-[#78350F] shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+                className="z-10 flex h-[32px] w-[32px] items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[16px] font-black text-[#78350F] shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
                 style={{
                   background: 'linear-gradient(145deg, #FEF08A 0%, #FACC15 48%, #D97706 100%)',
                 }}
@@ -288,9 +350,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 $
               </div>
               {/* Coin count bar */}
-              <div className="-ml-4 mr-4 flex h-[34px] min-w-[92px] items-center justify-center rounded-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-5 pr-6 shadow-[0_4px_12px_rgba(0,0,0,0.45)]">
+              <div className="-ml-3.5 mr-3.5 flex h-[30px] min-w-[74px] items-center justify-center rounded-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-4 pr-5 shadow-[0_4px_12px_rgba(0,0,0,0.45)]">
                 <span
-                  className="text-[15px] font-extrabold tracking-wide text-white tabular-nums"
+                  className="text-[13.5px] font-extrabold tracking-wide text-white tabular-nums"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   {profile.coins}
@@ -298,22 +360,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
               {/* Glossy green + circle on right */}
               <span
-                className="absolute right-0 z-10 flex h-[34px] w-[34px] items-center justify-center rounded-full border-[2px] border-[#DCFCE7] text-white shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+                className="absolute right-0 z-10 flex h-[30px] w-[30px] items-center justify-center rounded-full border-[2px] border-[#DCFCE7] text-white shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
                 style={{
                   background: 'linear-gradient(180deg, #5BEA50 0%, #16A32A 65%, #0F741C 100%)',
                 }}
               >
-                <Plus className="h-5 w-5 stroke-[3.2]" />
+                <Plus className="h-4 w-4 stroke-[3.2]" />
               </span>
             </button>
           </div>
         </header>
 
         {/* HERO ILLUSTRATION: Royal Crown + 3D LUDO Logo + Curved Board + 4 Pawns + 2 Tilted Dice + Ribbon */}
-        <div className="relative mx-auto flex w-full max-w-[420px] flex-col items-center px-2">
+        <div className="relative mx-auto flex w-full max-w-[400px] shrink-0 flex-col items-center px-2">
           <svg
             viewBox="0 0 420 296"
-            className="w-full drop-shadow-[0_12px_28px_rgba(0,0,0,0.45)] overflow-visible"
+            className="max-h-[25dvh] sm:max-h-[28dvh] w-full drop-shadow-[0_12px_28px_rgba(0,0,0,0.45)] overflow-visible"
             aria-label="Yaaron Ki Ludo Hero Emblem"
           >
             <defs>
@@ -675,20 +737,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </svg>
         </div>
 
-        {/* TWO LARGE GLOSSY GOLDEN-FRAMED MODE BUTTONS: COMPUTER & PASS N PLAY */}
-        <div className="mx-auto flex w-full max-w-[392px] flex-col gap-3.5 px-4">
+        {/* THREE GLOSSY GOLDEN-FRAMED MODE BUTTONS: COMPUTER, PASS N PLAY & PLAY WITH FRIENDS */}
+        <div className="mx-auto flex w-full max-w-[392px] flex-col gap-2 sm:gap-2.5 px-4">
           {/* COMPUTER BUTTON (Glossy Red + Gold Border) */}
           <button
             type="button"
             onClick={onSelectComputer}
-            className="group relative w-full cursor-pointer rounded-[26px] p-[3.5px] shadow-[0_12px_28px_rgba(0,0,0,0.5),0_0_24px_rgba(250,204,21,0.35)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+            className="group relative w-full cursor-pointer rounded-[22px] p-[3px] shadow-[0_10px_22px_rgba(0,0,0,0.48),0_0_20px_rgba(250,204,21,0.3)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
             style={{
               background:
                 'linear-gradient(180deg, #FFF7B2 0%, #FACC15 38%, #D97706 72%, #FEF08A 100%)',
             }}
           >
             <div
-              className="relative flex min-h-[84px] w-full items-center overflow-hidden rounded-[22px] px-4 py-2.5"
+              className="relative flex min-h-[58px] sm:min-h-[68px] w-full items-center overflow-hidden rounded-[19px] px-3.5 py-1.5"
               style={{
                 background:
                   'linear-gradient(180deg, #FF5339 0%, #DF1D18 52%, #A40808 100%)',
@@ -696,9 +758,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   'inset 0 2px 4px rgba(255,255,255,0.45), inset 0 -4px 8px rgba(70,0,0,0.45)',
               }}
             >
-              {/* Glossy upper specular highlight */}
               <div
-                className="pointer-events-none absolute inset-x-2 top-1 h-[44%] rounded-t-[18px]"
+                className="pointer-events-none absolute inset-x-2 top-1 h-[44%] rounded-t-[15px]"
                 style={{
                   background:
                     'linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.03) 100%)',
@@ -706,54 +767,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 aria-hidden="true"
               />
 
-              {/* Left Robot-in-Monitor SVG Icon */}
-              <div className="relative z-10 flex w-[68px] shrink-0 items-center justify-center">
-                <svg viewBox="0 0 64 56" className="h-12 w-14 drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)]" aria-hidden="true">
-                  {/* Antenna */}
+              <div className="relative z-10 flex w-[54px] shrink-0 items-center justify-center">
+                <svg viewBox="0 0 64 56" className="h-10 w-12 drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)]" aria-hidden="true">
                   <line x1="32" y1="7" x2="32" y2="14" stroke="#F8FAFC" strokeWidth="3.2" strokeLinecap="round" />
                   <circle cx="32" cy="5.5" r="3.2" fill="#F8FAFC" />
-                  {/* Monitor outer bezel */}
                   <rect x="8" y="13" width="48" height="33" rx="6" fill="none" stroke="#FFFFFF" strokeWidth="3.8" />
-                  {/* Cute Robot Head Inside Monitor */}
                   <rect x="19" y="19" width="26" height="19" rx="5" fill="#FFFFFF" />
                   <circle cx="26.5" cy="27" r="2.6" fill="#C81D23" />
                   <circle cx="37.5" cy="27" r="2.6" fill="#C81D23" />
                   <path d="M 27.5 32.5 Q 32 35.5 36.5 32.5" fill="none" stroke="#C81D23" strokeWidth="2.2" strokeLinecap="round" />
-                  {/* Stand neck + base */}
                   <rect x="28" y="46" width="8" height="4" fill="#FFFFFF" />
                   <rect x="19" y="50" width="26" height="4" rx="2" fill="#FFFFFF" />
                 </svg>
               </div>
 
-              {/* Thin metallic vertical divider */}
               <div
-                className="relative z-10 mx-2.5 h-12 w-[1.5px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/75 to-transparent"
+                className="relative z-10 mx-2 h-10 w-[1.5px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/75 to-transparent"
                 aria-hidden="true"
               />
 
-              {/* Center Title & Yellow Subtitle */}
               <div className="relative z-10 flex flex-1 flex-col items-center text-center">
                 <span
-                  className="text-[24px] font-black leading-none tracking-wide text-white drop-shadow-[0_2px_3px_rgba(60,0,0,0.75)]"
+                  className="text-[20px] sm:text-[22px] font-black leading-none tracking-wide text-white drop-shadow-[0_2px_3px_rgba(60,0,0,0.75)]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   COMPUTER
                 </span>
-                <span className="mt-1 text-[12.5px] font-bold leading-[1.15] text-[#FDE047] drop-shadow-[0_1px_2px_rgba(60,0,0,0.8)]">
-                  Battle 3 Smart AI
-                  <br />
-                  Opponents
+                <span className="mt-0.5 text-[11px] sm:text-[12px] font-bold leading-[1.15] text-[#FDE047] drop-shadow-[0_1px_2px_rgba(60,0,0,0.8)]">
+                  Battle 3 Smart AI Opponents
                 </span>
               </div>
 
-              {/* Right Golden Circular Chevron */}
               <div
-                className="relative z-10 ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[#451A03] shadow-[0_3px_8px_rgba(0,0,0,0.4)] transition-transform duration-150 group-hover:translate-x-0.5"
+                className="relative z-10 ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[#451A03] shadow-[0_3px_8px_rgba(0,0,0,0.4)] transition-transform duration-150 group-hover:translate-x-0.5"
                 style={{
                   background: 'linear-gradient(180deg, #FEF08A 0%, #FACC15 55%, #CA8A04 100%)',
                 }}
               >
-                <ChevronRight className="h-5 w-5 stroke-[3.2]" />
+                <ChevronRight className="h-4.5 w-4.5 stroke-[3.2]" />
               </div>
             </div>
           </button>
@@ -762,14 +813,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={onOpenPassNPlay}
-            className="group relative w-full cursor-pointer rounded-[26px] p-[3.5px] shadow-[0_12px_28px_rgba(0,0,0,0.5),0_0_24px_rgba(250,204,21,0.35)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+            className="group relative w-full cursor-pointer rounded-[22px] p-[3px] shadow-[0_10px_22px_rgba(0,0,0,0.48),0_0_20px_rgba(250,204,21,0.3)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
             style={{
               background:
                 'linear-gradient(180deg, #FFF7B2 0%, #FACC15 38%, #D97706 72%, #FEF08A 100%)',
             }}
           >
             <div
-              className="relative flex min-h-[84px] w-full items-center overflow-hidden rounded-[22px] px-4 py-2.5"
+              className="relative flex min-h-[58px] sm:min-h-[68px] w-full items-center overflow-hidden rounded-[19px] px-3.5 py-1.5"
               style={{
                 background:
                   'linear-gradient(180deg, #3CE34C 0%, #10A524 52%, #056A13 100%)',
@@ -777,9 +828,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   'inset 0 2px 4px rgba(255,255,255,0.45), inset 0 -4px 8px rgba(0,45,10,0.45)',
               }}
             >
-              {/* Glossy upper specular highlight */}
               <div
-                className="pointer-events-none absolute inset-x-2 top-1 h-[44%] rounded-t-[18px]"
+                className="pointer-events-none absolute inset-x-2 top-1 h-[44%] rounded-t-[15px]"
                 style={{
                   background:
                     'linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.03) 100%)',
@@ -787,47 +837,99 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 aria-hidden="true"
               />
 
-              {/* Left Dual-Friends Silhouette Icon */}
-              <div className="relative z-10 flex w-[68px] shrink-0 items-center justify-center">
-                <svg viewBox="0 0 64 54" className="h-12 w-14 drop-shadow-[0_2px_4px_rgba(0,0,0,0.38)]" aria-hidden="true">
-                  {/* Main Left Person */}
+              <div className="relative z-10 flex w-[54px] shrink-0 items-center justify-center">
+                <svg viewBox="0 0 64 54" className="h-10 w-12 drop-shadow-[0_2px_4px_rgba(0,0,0,0.38)]" aria-hidden="true">
                   <circle cx="24" cy="17" r="9.5" fill="#FFFFFF" />
                   <path d="M 6 47 C 6 33.5 14 29 24 29 C 34 29 42 33.5 42 47 Z" fill="#FFFFFF" />
-                  {/* Smaller Right Friend */}
                   <circle cx="46" cy="21" r="7.5" fill="#F1F5F9" />
                   <path d="M 34 47 C 34 36.5 39 32.5 46 32.5 C 53 32.5 58 36.5 58 47 Z" fill="#F1F5F9" />
                 </svg>
               </div>
 
-              {/* Thin metallic vertical divider */}
               <div
-                className="relative z-10 mx-2.5 h-12 w-[1.5px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/75 to-transparent"
+                className="relative z-10 mx-2 h-10 w-[1.5px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/75 to-transparent"
                 aria-hidden="true"
               />
 
-              {/* Center Title & Yellow Subtitle */}
               <div className="relative z-10 flex flex-1 flex-col items-center text-center">
                 <span
-                  className="text-[23px] font-black leading-none tracking-wide text-white drop-shadow-[0_2px_3px_rgba(0,45,10,0.75)]"
+                  className="text-[19.5px] sm:text-[21.5px] font-black leading-none tracking-wide text-white drop-shadow-[0_2px_3px_rgba(0,45,10,0.75)]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   PASS N PLAY
                 </span>
-                <span className="mt-1 text-[12.5px] font-bold leading-[1.15] text-[#FDE047] drop-shadow-[0_1px_2px_rgba(0,45,10,0.8)]">
-                  Play with Friends
-                  <br />
-                  on this Device
+                <span className="mt-0.5 text-[11px] sm:text-[12px] font-bold leading-[1.15] text-[#FDE047] drop-shadow-[0_1px_2px_rgba(0,45,10,0.8)]">
+                  Play with Friends on this Device
                 </span>
               </div>
 
-              {/* Right Golden Circular Chevron */}
               <div
-                className="relative z-10 ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[#451A03] shadow-[0_3px_8px_rgba(0,0,0,0.4)] transition-transform duration-150 group-hover:translate-x-0.5"
+                className="relative z-10 ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[#451A03] shadow-[0_3px_8px_rgba(0,0,0,0.4)] transition-transform duration-150 group-hover:translate-x-0.5"
                 style={{
                   background: 'linear-gradient(180deg, #FEF08A 0%, #FACC15 55%, #CA8A04 100%)',
                 }}
               >
-                <ChevronRight className="h-5 w-5 stroke-[3.2]" />
+                <ChevronRight className="h-4.5 w-4.5 stroke-[3.2]" />
+              </div>
+            </div>
+          </button>
+
+          {/* PLAY WITH FRIENDS BUTTON (Glossy Royal Blue + Gold Border — Local Wi-Fi / Hotspot) */}
+          <button
+            type="button"
+            onClick={onOpenWifiFriends}
+            className="group relative w-full cursor-pointer rounded-[22px] p-[3px] shadow-[0_10px_22px_rgba(0,0,0,0.48),0_0_20px_rgba(250,204,21,0.3)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+            style={{
+              background:
+                'linear-gradient(180deg, #FFF7B2 0%, #FACC15 38%, #D97706 72%, #FEF08A 100%)',
+            }}
+          >
+            <div
+              className="relative flex min-h-[58px] sm:min-h-[68px] w-full items-center overflow-hidden rounded-[19px] px-3.5 py-1.5"
+              style={{
+                background:
+                  'linear-gradient(180deg, #3B82F6 0%, #1D4ED8 52%, #0F256E 100%)',
+                boxShadow:
+                  'inset 0 2px 4px rgba(255,255,255,0.45), inset 0 -4px 8px rgba(0,15,65,0.5)',
+              }}
+            >
+              <div
+                className="pointer-events-none absolute inset-x-2 top-1 h-[44%] rounded-t-[15px]"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.03) 100%)',
+                }}
+                aria-hidden="true"
+              />
+
+              <div className="relative z-10 flex w-[54px] shrink-0 items-center justify-center text-white">
+                <Wifi className="h-9 w-9 stroke-[2.5] drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]" />
+              </div>
+
+              <div
+                className="relative z-10 mx-2 h-10 w-[1.5px] shrink-0 bg-gradient-to-b from-transparent via-[#FDE68A]/75 to-transparent"
+                aria-hidden="true"
+              />
+
+              <div className="relative z-10 flex flex-1 flex-col items-center text-center">
+                <span
+                  className="text-[17.5px] sm:text-[19.5px] font-black leading-none tracking-wide text-white drop-shadow-[0_2px_3px_rgba(0,10,50,0.75)]"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  PLAY WITH FRIENDS
+                </span>
+                <span className="mt-0.5 text-[11px] sm:text-[12px] font-bold leading-[1.15] text-[#FDE047] drop-shadow-[0_1px_2px_rgba(0,10,50,0.8)]">
+                  Local Wi-Fi / Hotspot · 2–4 Phones
+                </span>
+              </div>
+
+              <div
+                className="relative z-10 ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[#451A03] shadow-[0_3px_8px_rgba(0,0,0,0.4)] transition-transform duration-150 group-hover:translate-x-0.5"
+                style={{
+                  background: 'linear-gradient(180deg, #FEF08A 0%, #FACC15 55%, #CA8A04 100%)',
+                }}
+              >
+                <ChevronRight className="h-4.5 w-4.5 stroke-[3.2]" />
               </div>
             </div>
           </button>
@@ -836,13 +938,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* BOTTOM NAVIGATION ARC WITH 3 CIRCULAR MEDALLIONS: Settings · Rankings · More */}
         <nav
           aria-label="Home navigation"
-          className="relative mt-2 flex w-full items-end justify-around px-5 pb-3 pt-4"
+          className="relative mt-1 flex w-full shrink-0 items-end justify-around px-5 pb-[max(8px,env(safe-area-inset-bottom))] pt-2.5"
         >
           {/* Sweeping Golden Horizon Arc behind the 3 circular buttons */}
           <svg
             viewBox="0 0 430 96"
             preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[84px] w-full"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[74px] sm:h-[84px] w-full"
             aria-hidden="true"
           >
             <defs>
@@ -871,17 +973,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={() => openModal('SETTINGS')}
-            className="group relative z-10 flex cursor-pointer flex-col items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
+            className="group relative z-10 flex cursor-pointer flex-col items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
           >
             <div
-              className="flex h-[58px] w-[58px] items-center justify-center rounded-full border-[3px] border-[#FACC15] shadow-[0_6px_16px_rgba(0,0,0,0.55)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+              className="flex h-[50px] w-[50px] sm:h-[58px] sm:w-[58px] items-center justify-center rounded-full border-[3px] border-[#FACC15] shadow-[0_6px_16px_rgba(0,0,0,0.55)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
               style={{
                 background: 'radial-gradient(circle at 35% 28%, #1E293B 0%, #090E1C 80%)',
               }}
             >
-              <Settings className="h-7 w-7 text-[#FACC15] fill-[#F59E0B]/30 stroke-[2.1]" />
+              <Settings className="h-6 w-6 sm:h-7 sm:w-7 text-[#FACC15] fill-[#F59E0B]/30 stroke-[2.1]" />
             </div>
-            <span className="text-[12.5px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+            <span className="text-[11.5px] sm:text-[12.5px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
               Settings
             </span>
           </button>
@@ -890,17 +992,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={() => openModal('RANKINGS')}
-            className="group relative z-10 -translate-y-2 flex cursor-pointer flex-col items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
+            className="group relative z-10 -translate-y-1.5 flex cursor-pointer flex-col items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
           >
             <div
-              className="flex h-[70px] w-[70px] items-center justify-center rounded-full border-[3.5px] border-[#FEF08A] shadow-[0_0_24px_rgba(250,204,21,0.55),0_8px_20px_rgba(0,0,0,0.6)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+              className="flex h-[60px] w-[60px] sm:h-[70px] sm:w-[70px] items-center justify-center rounded-full border-[3.5px] border-[#FEF08A] shadow-[0_0_24px_rgba(250,204,21,0.55),0_8px_20px_rgba(0,0,0,0.6)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
               style={{
                 background: 'radial-gradient(circle at 40% 30%, #1D4ED8 0%, #091742 75%)',
               }}
             >
-              {/* Gold Trophy with Laurel Leaves SVG */}
-              <svg viewBox="0 0 64 64" className="h-12 w-12" aria-hidden="true">
-                {/* Laurel wreath */}
+              <svg viewBox="0 0 64 64" className="h-10 w-10 sm:h-12 sm:w-12" aria-hidden="true">
                 <path
                   d="M 16 42 C 11 34 11 22 18 16 M 48 42 C 53 34 53 22 46 16"
                   fill="none"
@@ -909,7 +1009,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   strokeLinecap="round"
                   strokeDasharray="3 3"
                 />
-                {/* Trophy handles */}
                 <path
                   d="M 22 20 C 15 20 15 30 22 30 M 42 20 C 49 20 49 30 42 30"
                   fill="none"
@@ -917,19 +1016,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   strokeWidth="2.8"
                   strokeLinecap="round"
                 />
-                {/* Trophy cup */}
                 <path
                   d="M 21 15 L 43 15 L 40 31 C 39 36 35 38 32 38 C 29 38 25 36 24 31 Z"
                   fill="#FACC15"
                   stroke="#FEF08A"
                   strokeWidth="1.4"
                 />
-                {/* Stem & base */}
                 <rect x="29.5" y="38" width="5" height="6" fill="#F59E0B" />
                 <rect x="23" y="44" width="18" height="5" rx="2" fill="#FACC15" stroke="#FEF08A" strokeWidth="1" />
               </svg>
             </div>
-            <span className="text-[13px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+            <span className="text-[12px] sm:text-[13px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
               Rankings
             </span>
           </button>
@@ -938,19 +1035,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={() => openModal('MORE')}
-            className="group relative z-10 flex cursor-pointer flex-col items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
+            className="group relative z-10 flex cursor-pointer flex-col items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
           >
             <div
-              className="flex h-[58px] w-[58px] items-center justify-center gap-1.5 rounded-full border-[3px] border-[#FACC15] shadow-[0_6px_16px_rgba(0,0,0,0.55)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+              className="flex h-[50px] w-[50px] sm:h-[58px] sm:w-[58px] items-center justify-center gap-1.5 rounded-full border-[3px] border-[#FACC15] shadow-[0_6px_16px_rgba(0,0,0,0.55)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
               style={{
                 background: 'radial-gradient(circle at 35% 28%, #1E293B 0%, #090E1C 80%)',
               }}
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FDE047]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FDE047]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FDE047]" />
+              <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#FDE047]" />
+              <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#FDE047]" />
+              <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#FDE047]" />
             </div>
-            <span className="text-[12.5px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+            <span className="text-[11.5px] sm:text-[12.5px] font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
               More
             </span>
           </button>
@@ -959,8 +1056,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </>
       )}
 
-      {/* HOME HUD & BOTTOM NAV MODALS (Settings, Rankings, More, Coins, Profile) */}
-      {activeModal && (
+      {/* PLUS BUTTON CHOICE & SPIN ROLLER MODAL */}
+      {(activeModal === 'COINS' || activeModal === 'SPIN_ROLLER') && (
+        <CoinPlusModal
+          mode={activeModal === 'SPIN_ROLLER' ? 'SPIN_ROLLER' : 'CHOICE'}
+          coins={profile.coins}
+          onSelectProfileSetup={() => openModal('PROFILE')}
+          onOpenSpinRoller={() => openModal('SPIN_ROLLER')}
+          onWinSpinCoins={(amount) => onClaimBonusCoins(amount)}
+          onPlayClickSound={onPlayClickSound}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* HOME HUD & BOTTOM NAV MODALS (Settings, Rankings, More, Profile) */}
+      {activeModal && activeModal !== 'COINS' && activeModal !== 'SPIN_ROLLER' && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 px-4"
           role="dialog"
@@ -978,10 +1088,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
 
             {(activeModal === 'SETTINGS' || activeModal === 'PROFILE') && (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3.5">
                 <div className="text-center">
                   <p className="text-xs font-extrabold tracking-wide text-sky-200">
-                    Yaaron Ki Ludo
+                    Yaaron Ki Ludo · {APP_VERSION}
                   </p>
                   <h2
                     className="text-xl font-extrabold text-[#FDE047]"
@@ -1010,14 +1120,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onUpdateName(nameDraft.trim() || 'Player');
+                        void onSaveProfile(nameDraft.trim() || 'Player').then(() => {
+                          setSavedFlash(true);
+                          window.setTimeout(() => setSavedFlash(false), 2000);
+                        });
                         onPlayClickSound(2);
                       }}
-                      className="cursor-pointer rounded-xl border border-[#FEF08A] bg-gradient-to-b from-[#FACC15] to-[#D97706] px-3.5 text-xs font-extrabold text-slate-950"
+                      className="cursor-pointer rounded-xl border border-[#FEF08A] bg-gradient-to-b from-[#FACC15] to-[#D97706] px-3.5 text-xs font-extrabold text-slate-950 transition-transform active:scale-95"
                     >
-                      Save
+                      {savedFlash ? 'Saved!' : 'Save'}
                     </button>
                   </div>
+                </div>
+
+                {/* Automatic Per-Device Player ID */}
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#FACC15]/45 bg-slate-950/55 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <span className="block text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
+                      Device Player ID
+                    </span>
+                    <span
+                      className="block truncate text-sm font-extrabold text-[#FDE047] tabular-nums"
+                      style={{ fontFamily: 'var(--font-display)' }}
+                    >
+                      {profile.playerId ? profile.playerId : 'Tap Save to generate'}
+                    </span>
+                  </div>
+                  {profile.playerId && (
+                    <button
+                      type="button"
+                      onClick={handleCopyPlayerId}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-blue-900/70 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-800"
+                    >
+                      {copiedId ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-300" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-sky-200" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 {activeModal === 'SETTINGS' && (
@@ -1028,7 +1175,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       ) : (
                         <Volume2 className="h-4 w-4 text-emerald-400" />
                       )}
-                      Sound &amp; Voice FX
+                      Sound FX
                     </span>
                     <button
                       type="button"
@@ -1071,7 +1218,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Trophy className="h-6 w-6 text-[#FACC15]" />
                 </div>
                 <p className="text-xs font-extrabold tracking-wide text-sky-200">
-                  Yaaron Ki Ludo
+                  Yaaron Ki Ludo · {APP_VERSION}
                 </p>
                 <h2
                   className="text-xl font-extrabold text-[#FDE047]"
@@ -1108,53 +1255,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             )}
 
-            {activeModal === 'COINS' && (
-              <div className="flex flex-col items-center gap-3.5 text-center">
-                <div
-                  className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#FEF08A] text-2xl font-black text-[#78350F]"
-                  style={{
-                    background: 'linear-gradient(145deg, #FEF08A 0%, #FACC15 55%, #D97706 100%)',
-                  }}
-                >
-                  $
-                </div>
-                <p className="text-xs font-extrabold tracking-wide text-sky-200">
-                  Yaaron Ki Ludo
-                </p>
-                <h2
-                  className="text-xl font-extrabold text-[#FDE047]"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  Coin Treasury
-                </h2>
-                <p className="text-sm text-sky-100">
-                  Balance: <strong className="text-white tabular-nums">{profile.coins}</strong> coins.
-                  Win matches to earn staked coins and +1 star.
-                </p>
-                <button
-                  type="button"
-                  disabled={coinClaimedNow}
-                  onClick={() => {
-                    onClaimBonusCoins(250);
-                    setCoinClaimedNow(true);
-                  }}
-                  className={[
-                    'min-h-[44px] w-full cursor-pointer rounded-2xl border-2 px-5 py-2 text-sm font-extrabold transition-transform',
-                    coinClaimedNow
-                      ? 'border-emerald-300/40 bg-emerald-900/50 text-emerald-200 cursor-default'
-                      : 'border-[#FEF08A] bg-gradient-to-b from-[#3CE34C] to-[#0A8A1C] text-white hover:scale-[1.02] active:scale-[0.98]',
-                  ].join(' ')}
-                >
-                  {coinClaimedNow ? '+250 Bonus Added!' : 'Claim +250 Free Coins'}
-                </button>
-              </div>
-            )}
-
             {activeModal === 'MORE' && (
               <div className="flex flex-col gap-3 text-left">
                 <div className="text-center">
                   <p className="text-xs font-extrabold tracking-wide text-sky-200">
-                    Yaaron Ki Ludo
+                    Yaaron Ki Ludo · {APP_VERSION}
                   </p>
                   <h2
                     className="text-xl font-extrabold text-[#FDE047]"
@@ -1168,7 +1273,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <li>· Accumulate rolls on 6s, then tap a token to choose your number.</li>
                   <li>· Three consecutive 6s forfeit all three 6s and pass the turn.</li>
                   <li>· Star tiles are safe spots; capturing an opponent grants an extra roll.</li>
-                  <li>· Team mode pairs Player 1 &amp; 3 (A) against Player 2 &amp; 4 (B).</li>
+                  <li>· Play With Friends syncs 2–4 phones on local Wi-Fi or hotspot using Player IDs.</li>
                 </ul>
               </div>
             )}

@@ -1,11 +1,21 @@
-import React from 'react';
-import { Check, ChevronLeft, ChevronRight, Minus, Plus, Star } from 'lucide-react';
-import { COLOR_PALETTE, PlayerColor, TokenStyle } from '../game/ludoConfig';
+import React, { useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Minus,
+  Plus,
+  RefreshCw,
+  Star,
+  Wifi,
+} from 'lucide-react';
+import { APP_VERSION, COLOR_PALETTE, PlayerColor, TokenStyle } from '../game/ludoConfig';
 import type { PlayerProfileStats } from './HomeScreen';
 
 type PassPlayStyle = 'INDIVIDUAL' | 'PARTNER';
-type PassFlowStep = 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS';
-type PlayMode = 'COMPUTER' | 'PASS_N_PLAY';
+type PassFlowStep = 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS' | 'WIFI_IDS';
+type PlayMode = 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
 
 const MIN_STAKE = 10;
 const MAX_STAKE = 1000;
@@ -30,6 +40,14 @@ interface PassPlayFlowScreensProps {
   tokenStyle: TokenStyle;
   stakeAmount: number;
   profile: PlayerProfileStats;
+  wifiFriendIds: string[];
+  wifiConnectedIds: string[];
+  wifiDiscoveredPeers: Record<string, { name: string; ip: string }>;
+  wifiLocalIp: string;
+  wifiHostPlayerId: string;
+  wifiManualHostIp: string;
+  wifiIsHost: boolean;
+  wifiStatusText: string;
   onChangePassStyle: (style: PassPlayStyle) => void;
   onNextFromStyle: () => void;
   onBackToHome: () => void;
@@ -40,6 +58,11 @@ interface PassPlayFlowScreensProps {
   onSelectTokenStyle: (style: TokenStyle) => void;
   onConfirmTokenStyle: () => void;
   onBackFromTokens: () => void;
+  onChangeWifiFriendId: (index: number, value: string) => void;
+  onChangeWifiManualIp: (ip: string) => void;
+  onReconnectWifi: () => void;
+  onConfirmWifiStart: () => void;
+  onBackFromWifiIds: () => void;
   onOpenProfile: () => void;
   onOpenCoins: () => void;
   onPlayClickSound: (step?: number) => void;
@@ -257,6 +280,14 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
   tokenStyle,
   stakeAmount,
   profile,
+  wifiFriendIds,
+  wifiConnectedIds,
+  wifiDiscoveredPeers,
+  wifiLocalIp,
+  wifiHostPlayerId,
+  wifiManualHostIp,
+  wifiIsHost,
+  wifiStatusText,
   onChangePassStyle,
   onNextFromStyle,
   onBackToHome,
@@ -267,13 +298,21 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
   onSelectTokenStyle,
   onConfirmTokenStyle,
   onBackFromTokens,
+  onChangeWifiFriendId,
+  onChangeWifiManualIp,
+  onReconnectWifi,
+  onConfirmWifiStart,
+  onBackFromWifiIds,
   onOpenProfile,
   onOpenCoins,
   onPlayClickSound,
 }) => {
-  const isStep2 = step === 'PASS_PLAYERS' || step === 'PASS_TOKENS';
+  const [copiedId, setCopiedId] = useState(false);
+  const [showManualIp, setShowManualIp] = useState(false);
+  const isStep2 = step === 'PASS_PLAYERS' || step === 'PASS_TOKENS' || step === 'WIFI_IDS';
   const isPlayersStep = step === 'PASS_PLAYERS';
   const isTokensStep = step === 'PASS_TOKENS';
+  const isWifiIdsStep = step === 'WIFI_IDS';
   const displayName = profile.name === 'Player' ? 'Player 1' : profile.name;
   const totalPot = stakeAmount * selectedPlayerCount;
   const hasEnoughCoins = profile.coins >= stakeAmount;
@@ -337,87 +376,94 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
       </svg>
 
       {/* Main Mobile-Scaled Vertical Stage */}
-      <div className="relative z-10 flex h-full w-full max-w-[430px] flex-col justify-between pt-2.5 pb-0">
-        {/* TOP HUD BAR: Player 1 (Left) + 1000 Coins + Green + (Right) */}
-        <header className="flex items-center justify-between px-3">
+      <div className="relative z-10 flex h-full w-full max-w-[430px] flex-col justify-between pt-[max(6px,env(safe-area-inset-top))] pb-[max(4px,env(safe-area-inset-bottom))]">
+        {/* TOP HUD BAR: Player 1 (Left) + Coins + Green + (Right) */}
+        <header className="flex w-full shrink-0 items-center justify-between gap-1.5 px-2.5 pt-0.5">
           <button
             type="button"
             onClick={onOpenProfile}
             aria-label={`Player profile: ${displayName}, ${profile.stars} stars`}
-            className="group relative flex cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            className="group relative flex shrink-0 origin-left scale-[0.9] sm:scale-100 cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
           >
-            <div className="ml-5 flex h-[40px] min-w-[116px] flex-col justify-center rounded-r-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-8 pr-4 text-left shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:brightness-110">
+            <div className="ml-5 flex h-[36px] min-w-[92px] flex-col justify-center rounded-r-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-6.5 pr-3 text-left shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:brightness-110">
               <span
-                className="max-w-[84px] truncate text-[13.5px] font-bold leading-tight text-white"
+                className="max-w-[74px] truncate text-[12.5px] font-bold leading-tight text-white"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 {displayName}
               </span>
-              <span className="flex items-center gap-1 text-[12px] font-bold leading-tight text-white tabular-nums">
-                <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
+              <span className="flex items-center gap-1 text-[11px] font-bold leading-tight text-white tabular-nums">
+                <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
                 <span>{profile.stars}</span>
               </span>
             </div>
             <div
-              className="absolute left-0 top-1/2 flex h-[48px] w-[48px] -translate-y-1/2 items-center justify-center rounded-full border-[2.5px] border-[#FACC15] shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
+              className="absolute left-0 top-1/2 flex h-[42px] w-[42px] -translate-y-1/2 items-center justify-center rounded-full border-[2.2px] border-[#FACC15] shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
               style={{
                 background: 'radial-gradient(circle at 35% 30%, #3B82F6 0%, #1D4ED8 60%, #1E3A8A 100%)',
               }}
             >
-              <svg viewBox="0 0 40 40" className="h-8 w-8" aria-hidden="true">
+              <svg viewBox="0 0 40 40" className="h-7 w-7" aria-hidden="true">
                 <circle cx="20" cy="14" r="7" fill="#FFFFFF" />
                 <path d="M 7 35 C 7 26.5 13 23 20 23 C 27 23 33 26.5 33 35 Z" fill="#FFFFFF" />
               </svg>
             </div>
           </button>
 
-          <span
-            className="pointer-events-none select-none px-1 text-center text-[11.5px] font-extrabold leading-[1.08] tracking-wide text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            Yaaron Ki Ludo
-          </span>
+          <div className="pointer-events-none flex min-w-0 flex-1 flex-col items-center select-none px-0.5 text-center">
+            <span
+              className="w-full truncate text-[11px] sm:text-[11.5px] font-extrabold leading-[1.08] tracking-wide text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Yaaron Ki Ludo
+            </span>
+            <span className="text-[8.5px] font-extrabold tracking-widest text-sky-200/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              {APP_VERSION}
+            </span>
+          </div>
 
           <button
             type="button"
             onClick={onOpenCoins}
-            aria-label={`Coins balance ${profile.coins}, click to get bonus coins`}
-            className="group relative flex cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            aria-label={`Coins balance ${profile.coins}, tap plus for profile or spin roller`}
+            className="group relative flex shrink-0 origin-right scale-[0.9] sm:scale-100 cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
           >
             <div
-              className="z-10 flex h-[34px] w-[34px] items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[17px] font-black text-[#78350F] shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+              className="z-10 flex h-[32px] w-[32px] items-center justify-center rounded-full border-[2px] border-[#FEF08A] text-[16px] font-black text-[#78350F] shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
               style={{
                 background: 'linear-gradient(145deg, #FEF08A 0%, #FACC15 48%, #D97706 100%)',
               }}
             >
               $
             </div>
-            <div className="-ml-4 mr-4 flex h-[32px] min-w-[90px] items-center justify-center rounded-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-5 pr-6 shadow-[0_4px_12px_rgba(0,0,0,0.45)]">
+            <div className="-ml-3.5 mr-3.5 flex h-[30px] min-w-[74px] items-center justify-center rounded-full border-[1.8px] border-[#F5B82E] bg-gradient-to-b from-[#0C1D4A] to-[#050E26] pl-4 pr-5 shadow-[0_4px_12px_rgba(0,0,0,0.45)]">
               <span
-                className="text-[14.5px] font-extrabold tracking-wide text-white tabular-nums"
+                className="text-[13.5px] font-extrabold tracking-wide text-white tabular-nums"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 {profile.coins}
               </span>
             </div>
             <span
-              className="absolute right-0 z-10 flex h-[32px] w-[32px] items-center justify-center rounded-full border-[2px] border-[#DCFCE7] text-white shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+              className="absolute right-0 z-10 flex h-[30px] w-[30px] items-center justify-center rounded-full border-[2px] border-[#DCFCE7] text-white shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
               style={{
                 background: 'linear-gradient(180deg, #5BEA50 0%, #16A32A 65%, #0F741C 100%)',
               }}
             >
-              <Plus className="h-4.5 w-4.5 stroke-[3.2]" />
+              <Plus className="h-4 w-4 stroke-[3.2]" />
             </span>
           </button>
         </header>
 
         {/* UPPER 3D LUDO CROWN + PAWNS + SWOOSH + FLOATING 3D DIE */}
-        <div className="relative mx-auto -mt-1 flex w-full max-w-[360px] flex-col items-center">
+        <div className="relative mx-auto -mt-1 flex w-full max-w-[360px] shrink-0 flex-col items-center">
           <svg
             viewBox="0 0 360 162"
             className={[
               'overflow-visible drop-shadow-[0_10px_22px_rgba(0,0,0,0.5)]',
-              isStep2 ? 'w-[76%]' : 'w-[88%]',
+              isStep2
+                ? 'h-[clamp(74px,12.5dvh,118px)] w-auto max-w-[76%]'
+                : 'h-[clamp(86px,14.5dvh,134px)] w-auto max-w-[88%]',
             ].join(' ')}
             aria-hidden="true"
           >
@@ -532,15 +578,15 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
         </div>
 
         {/* CENTRAL ORNATE SHIELD PANEL (STEP 1 OR STEP 2) */}
-        <div className="relative mx-auto w-full max-w-[374px] px-3">
+        <div className="relative mx-auto flex min-h-0 w-full max-w-[374px] flex-1 flex-col items-center justify-center px-3">
           {/* Small Gold Crown Perched on Top Edge of Shield Frame */}
-          <div className="pointer-events-none relative z-30 -mb-4 flex justify-center">
-            <RoyalCrownSvg className="h-9 w-16 drop-shadow-[0_3px_8px_rgba(0,0,0,0.6)]" />
+          <div className="pointer-events-none relative z-30 -mb-3.5 flex shrink-0 justify-center">
+            <RoyalCrownSvg className="h-7 w-13 sm:h-8 sm:w-15 drop-shadow-[0_3px_8px_rgba(0,0,0,0.6)]" />
           </div>
 
           {/* Outer Sculpted Gold Shield Border */}
           <div
-            className="relative rounded-t-[26px] rounded-b-[38px] p-[3.5px] shadow-[0_18px_40px_rgba(0,0,0,0.68),0_0_24px_rgba(250,204,21,0.28)]"
+            className="relative flex max-h-full w-full flex-col rounded-t-[26px] rounded-b-[34px] p-[3.5px] shadow-[0_18px_40px_rgba(0,0,0,0.68),0_0_24px_rgba(250,204,21,0.28)]"
             style={{
               background:
                 'linear-gradient(180deg, #FFF7B2 0%, #FACC15 35%, #D97706 70%, #FEF08A 100%)',
@@ -548,8 +594,8 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
           >
             <div
               className={[
-                'relative flex flex-col items-center rounded-t-[22px] rounded-b-[34px] px-4',
-                isStep2 ? 'pt-4 pb-3.5' : 'pt-5 pb-5',
+                'relative flex max-h-full flex-col items-center overflow-y-auto rounded-t-[22px] rounded-b-[30px] px-4',
+                isStep2 ? 'pt-3 pb-3' : 'pt-4 pb-3.5',
               ].join(' ')}
               style={{
                 background: isStep2
@@ -563,17 +609,17 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
               {step === 'PASS_STYLE' && (
                 <>
                   <h2
-                    className="text-center text-[24px] font-black tracking-wide text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
+                    className="text-center text-[22px] sm:text-[24px] font-black tracking-wide text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     PASS N PLAY
                   </h2>
-                  <p className="mt-0.5 text-center text-[13px] font-semibold text-white">
+                  <p className="mt-0.5 text-center text-[12.5px] sm:text-[13px] font-semibold text-white">
                     Choose how you want to play
                   </p>
 
                   {/* Gold Ornament Divider — ★ — */}
-                  <div className="my-2 flex w-44 items-center justify-center gap-2">
+                  <div className="my-1.5 flex w-44 items-center justify-center gap-2">
                     <span className="h-[1.5px] flex-1 bg-gradient-to-r from-transparent to-[#FACC15]" />
                     <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FEF08A]" />
                     <span className="h-[1.5px] flex-1 bg-gradient-to-l from-transparent to-[#FACC15]" />
@@ -581,7 +627,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
 
                   {/* Two Selectable Option Cards */}
                   <div
-                    className="mt-1 flex w-full flex-col gap-2.5"
+                    className="mt-1 flex w-full flex-col gap-2"
                     role="radiogroup"
                     aria-label="Pass N Play mode"
                   >
@@ -604,7 +650,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                     >
                       <div
                         className={[
-                          'flex min-h-[72px] w-full items-center gap-3 rounded-[16px] px-3.5 py-2.5',
+                          'flex min-h-[62px] sm:min-h-[70px] w-full items-center gap-3 rounded-[16px] px-3.5 py-2',
                           passPlayStyle === 'INDIVIDUAL'
                             ? 'bg-gradient-to-b from-[#FFFDF7] to-[#FEF3C7] text-slate-900 shadow-inner'
                             : 'bg-gradient-to-b from-[#081F5C] to-[#04123D] text-white',
@@ -677,7 +723,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                     >
                       <div
                         className={[
-                          'flex min-h-[72px] w-full items-center gap-3 rounded-[16px] px-3.5 py-2.5',
+                          'flex min-h-[62px] sm:min-h-[70px] w-full items-center gap-3 rounded-[16px] px-3.5 py-2',
                           passPlayStyle === 'PARTNER'
                             ? 'bg-gradient-to-b from-[#FFFDF7] to-[#FEF3C7] text-slate-900 shadow-inner'
                             : 'bg-gradient-to-b from-[#081F5C] to-[#04123D] text-white',
@@ -740,13 +786,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                   <button
                     type="button"
                     onClick={onNextFromStyle}
-                    className="group mt-3.5 w-full cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-2.5 w-full cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="relative flex min-h-[48px] w-full items-center justify-center overflow-hidden rounded-full px-6"
+                      className="relative flex min-h-[42px] sm:min-h-[46px] w-full items-center justify-center overflow-hidden rounded-full px-6"
                       style={{
                         background:
                           'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
@@ -754,7 +800,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       }}
                     >
                       <span
-                        className="text-[20px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
+                        className="text-[19px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
                         Next
@@ -770,13 +816,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       onPlayClickSound(0);
                       onBackToHome();
                     }}
-                    className="group mt-2.5 w-[64%] cursor-pointer rounded-full p-[2.5px] shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-2 w-[64%] cursor-pointer rounded-full p-[2.5px] shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-5"
+                      className="flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full px-5"
                       style={{
                         background:
                           'linear-gradient(180deg, #5BB6FF 0%, #1668E8 52%, #0A379B 100%)',
@@ -820,12 +866,14 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                     </div>
                   </div>
 
-                  <p className="mt-2.5 text-center text-[13.5px] font-semibold text-white">
-                    Choose number of players
+                  <p className="mt-1.5 text-center text-[12.5px] sm:text-[13.5px] font-semibold text-white">
+                    {playMode === 'WIFI_FRIENDS'
+                      ? 'Choose 2, 3 or 4 Wi-Fi players'
+                      : 'Choose number of players'}
                   </p>
 
                   {/* Gold Ornament Divider — ★ — */}
-                  <div className="my-1.5 flex w-44 items-center justify-center gap-2">
+                  <div className="my-1 flex w-44 items-center justify-center gap-2">
                     <span className="h-[1.5px] flex-1 bg-gradient-to-r from-transparent to-[#FACC15]" />
                     <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FEF08A]" />
                     <span className="h-[1.5px] flex-1 bg-gradient-to-l from-transparent to-[#FACC15]" />
@@ -833,7 +881,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
 
                   {/* 3 Side-by-Side Shield Cards: 2 Players (Blue), 3 Players (Green), 4 Players (Orange-Gold) */}
                   <div
-                    className="mt-1.5 grid w-full grid-cols-3 gap-2.5"
+                    className="mt-1 grid w-full grid-cols-3 gap-2"
                     role="radiogroup"
                     aria-label="Number of players"
                   >
@@ -889,7 +937,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                           }}
                         >
                           <div
-                            className="relative flex min-h-[106px] w-full flex-col items-center justify-between overflow-hidden px-1 pt-2 pb-2.5"
+                            className="relative flex min-h-[clamp(82px,11.5dvh,102px)] w-full flex-col items-center justify-between overflow-hidden px-1 pt-1.5 pb-2"
                             style={{
                               clipPath:
                                 'polygon(14% 0%, 86% 0%, 100% 10%, 100% 84%, 50% 100%, 0% 84%, 0% 10%)',
@@ -921,17 +969,17 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
 
                             <div className="relative z-10 flex flex-col items-center">
                               <span
-                                className="text-[30px] font-black leading-none text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
+                                className="text-[26px] sm:text-[29px] font-black leading-none text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
                                 style={{ fontFamily: 'var(--font-display)' }}
                               >
                                 {card.count}
                               </span>
-                              <span className="mt-0.5 text-[12px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+                              <span className="mt-0.5 text-[11px] sm:text-[12px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
                                 Players
                               </span>
                             </div>
 
-                            <div className="relative z-10 mt-0.5 scale-90">
+                            <div className="relative z-10 mt-0.5 scale-[0.82] sm:scale-90">
                               <GroupSilhouetteSvg
                                 tintTop={card.groupTop}
                                 tintBottom={card.groupBottom}
@@ -947,7 +995,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                   {/* Coin-Stake Selector + Dynamic Total (ONLY in AI / Computer mode) */}
                   {playMode === 'COMPUTER' && (
                     <div
-                      className="mt-2.5 w-full rounded-[18px] border-[1.8px] border-[#FACC15]/85 bg-gradient-to-b from-[#07194D] to-[#030B29] px-3 py-2 shadow-[inset_0_2px_8px_rgba(147,197,253,0.18),0_6px_14px_rgba(0,0,0,0.4)]"
+                      className="mt-2 w-full rounded-[18px] border-[1.8px] border-[#FACC15]/85 bg-gradient-to-b from-[#07194D] to-[#030B29] px-3 py-1.5 shadow-[inset_0_2px_8px_rgba(147,197,253,0.18),0_6px_14px_rgba(0,0,0,0.4)]"
                       aria-label="Entry stake and total pot"
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -1040,13 +1088,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       }
                       onConfirmPlayerCount();
                     }}
-                    className="group mt-2.5 w-[90%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-2 w-[90%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="relative flex min-h-[42px] w-full items-center justify-center overflow-hidden rounded-full px-6"
+                      className="relative flex min-h-[40px] w-full items-center justify-center overflow-hidden rounded-full px-6"
                       style={{
                         background:
                           'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
@@ -1054,7 +1102,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       }}
                     >
                       <span
-                        className="text-[18.5px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
+                        className="text-[18px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
                         Next
@@ -1070,13 +1118,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       onPlayClickSound(0);
                       onBackFromPlayers();
                     }}
-                    className="group mt-2 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-1.5 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="flex min-h-[37px] w-full items-center justify-center gap-2 rounded-full px-6"
+                      className="flex min-h-[35px] w-full items-center justify-center gap-2 rounded-full px-6"
                       style={{
                         background:
                           'linear-gradient(180deg, #D946EF 0%, #9319BD 52%, #5B0B7A 100%)',
@@ -1120,12 +1168,12 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                     </div>
                   </div>
 
-                  <p className="mt-2 text-center text-[13px] font-semibold text-white">
+                  <p className="mt-1.5 text-center text-[12.5px] sm:text-[13px] font-semibold text-white">
                     Choose your pawn design
                   </p>
 
                   {/* Gold Ornament Divider — ★ — */}
-                  <div className="my-1.5 flex w-44 items-center justify-center gap-2">
+                  <div className="my-1 flex w-44 items-center justify-center gap-2">
                     <span className="h-[1.5px] flex-1 bg-gradient-to-r from-transparent to-[#FACC15]" />
                     <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FEF08A]" />
                     <span className="h-[1.5px] flex-1 bg-gradient-to-l from-transparent to-[#FACC15]" />
@@ -1133,7 +1181,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
 
                   {/* Two Selectable Token Style Cards (Classic Disc vs Attached 3D Pawns) */}
                   <div
-                    className="mt-1 flex w-full flex-col gap-2.5"
+                    className="mt-1 flex w-full flex-col gap-2"
                     role="radiogroup"
                     aria-label="Choose pawn style"
                   >
@@ -1270,13 +1318,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                   <button
                     type="button"
                     onClick={onConfirmTokenStyle}
-                    className="group mt-3 w-[90%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-2.5 w-[90%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="relative flex min-h-[42px] w-full items-center justify-center overflow-hidden rounded-full px-6"
+                      className="relative flex min-h-[40px] w-full items-center justify-center overflow-hidden rounded-full px-6"
                       style={{
                         background:
                           'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
@@ -1284,7 +1332,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       }}
                     >
                       <span
-                        className="text-[18.5px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
+                        className="text-[18px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
                         Next
@@ -1300,13 +1348,13 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                       onPlayClickSound(0);
                       onBackFromTokens();
                     }}
-                    className="group mt-2 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    className="group mt-1.5 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
                     style={{
                       background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
                     }}
                   >
                     <div
-                      className="flex min-h-[37px] w-full items-center justify-center gap-2 rounded-full px-6"
+                      className="flex min-h-[35px] w-full items-center justify-center gap-2 rounded-full px-6"
                       style={{
                         background:
                           'linear-gradient(180deg, #D946EF 0%, #9319BD 52%, #5B0B7A 100%)',
@@ -1324,15 +1372,254 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
                   </button>
                 </>
               )}
+
+              {/* STEP 3 (PLAY WITH FRIENDS WI-FI / HOTSPOT): PLAYER IDs ENTRY & LIVE PEER SYNC */}
+              {isWifiIdsStep && (
+                <>
+                  {/* Purple & Gold Banner Header */}
+                  <div
+                    className="-mt-1 w-[94%] rounded-full p-[2px] shadow-[0_6px_14px_rgba(0,0,0,0.5)]"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="flex items-center justify-center gap-1.5 rounded-full py-1 text-center"
+                      style={{
+                        background: 'linear-gradient(180deg, #6D28D9 0%, #4C1D95 55%, #2E1065 100%)',
+                      }}
+                    >
+                      <Wifi className="h-4 w-4 text-[#FDE047]" />
+                      <h2
+                        className="text-[18px] sm:text-[20px] font-black tracking-wide text-[#FDE047] drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Play With Friends
+                      </h2>
+                    </div>
+                  </div>
+
+                  <p className="mt-1 text-center text-[11.5px] font-semibold text-sky-100">
+                    Local Wi-Fi / Hotspot · {selectedPlayerCount} Players
+                  </p>
+
+                  {/* Pre-filled Device Player ID Card (Player 1) */}
+                  <div className="mt-1.5 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#FACC15]/85 bg-gradient-to-b from-[#0C266D] to-[#061340] px-3 py-1.5 shadow-inner">
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                          Your Player ID
+                        </span>
+                        <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-extrabold text-[#FDE047]">
+                          {wifiIsHost ? 'Host' : `Host: ${wifiHostPlayerId || 'Auto'}`}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <span
+                          className="text-[16px] font-black tracking-[0.14em] text-[#FDE047] tabular-nums"
+                          style={{ fontFamily: 'var(--font-display)' }}
+                        >
+                          {profile.playerId || '......'}
+                        </span>
+                        {wifiLocalIp && (
+                          <span className="truncate text-[10px] font-semibold text-sky-300/80">
+                            {wifiLocalIp}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayClickSound(1);
+                        if (profile.playerId && typeof navigator !== 'undefined' && navigator.clipboard) {
+                          void navigator.clipboard.writeText(profile.playerId).catch(() => {});
+                        }
+                        setCopiedId(true);
+                        window.setTimeout(() => setCopiedId(false), 1400);
+                      }}
+                      className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-amber-300/70 bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold text-[#FEF08A] transition hover:bg-amber-400/30 active:scale-95"
+                    >
+                      {copiedId ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-300" />
+                          <span className="text-emerald-200">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Friend Player ID Inputs (1 for 2P, 2 for 3P, 3 for 4P) */}
+                  <div className="mt-1.5 flex w-full flex-col gap-1.5">
+                    {Array.from({ length: selectedPlayerCount - 1 }).map((_, idx) => {
+                      const val = wifiFriendIds[idx] ?? '';
+                      const cleanVal = val.trim();
+                      const isSelf = cleanVal.length > 0 && cleanVal === profile.playerId;
+                      const isConnected = cleanVal.length >= 4 && wifiConnectedIds.includes(cleanVal);
+                      const discovered = cleanVal.length >= 4 ? wifiDiscoveredPeers[cleanVal] : undefined;
+
+                      let badgeLabel = 'Enter ID';
+                      let badgeClass = 'border-slate-500/40 bg-slate-800/70 text-slate-300';
+                      if (isSelf) {
+                        badgeLabel = 'Own ID';
+                        badgeClass = 'border-rose-400/60 bg-rose-500/20 text-rose-200';
+                      } else if (isConnected) {
+                        badgeLabel = 'Connected';
+                        badgeClass = 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200';
+                      } else if (discovered) {
+                        badgeLabel = 'Found';
+                        badgeClass = 'border-amber-300/70 bg-amber-500/25 text-amber-200';
+                      } else if (cleanVal.length >= 4) {
+                        badgeLabel = 'Searching...';
+                        badgeClass = 'border-sky-400/60 bg-sky-500/20 text-sky-200';
+                      }
+
+                      return (
+                        <div
+                          key={idx}
+                          className="flex w-full items-center gap-2 rounded-xl border border-sky-300/30 bg-[#051238]/90 px-2.5 py-1.5"
+                        >
+                          <span className="shrink-0 text-[11px] font-extrabold text-sky-200">
+                            Friend {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={8}
+                            value={val}
+                            onChange={(e) => {
+                              const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+                              onChangeWifiFriendId(idx, digitsOnly);
+                            }}
+                            placeholder="6-digit Player ID"
+                            aria-label={`Friend ${idx + 1} Player ID`}
+                            className="min-w-0 flex-1 bg-transparent text-[13.5px] font-extrabold tracking-wider text-white placeholder:text-xs placeholder:font-medium placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none tabular-nums"
+                          />
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClass}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Optional Host IP Fallback + Refresh Peer Scan */}
+                  <div className="mt-1.5 flex w-full items-center justify-between gap-2 px-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualIp((v) => !v)}
+                      className="cursor-pointer text-[10.5px] font-bold text-sky-200 underline decoration-sky-300/60 hover:text-white"
+                    >
+                      {showManualIp ? 'Hide Host IP' : 'Manual Host IP (optional)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayClickSound(0);
+                        onReconnectWifi();
+                      }}
+                      className="flex cursor-pointer items-center gap-1 rounded-full border border-sky-300/40 bg-sky-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-sky-100 hover:bg-sky-500/30 active:scale-95"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+
+                  {showManualIp && (
+                    <div className="mt-1 flex w-full items-center gap-2 rounded-xl border border-sky-300/35 bg-[#040E2E] px-2.5 py-1">
+                      <span className="shrink-0 text-[10.5px] font-bold text-sky-200">Host IP</span>
+                      <input
+                        type="text"
+                        value={wifiManualHostIp}
+                        onChange={(e) => onChangeWifiManualIp(e.target.value.trim())}
+                        placeholder="e.g. 192.168.43.1"
+                        aria-label="Manual Host IP"
+                        className="min-w-0 flex-1 bg-transparent text-xs font-bold text-white placeholder:text-slate-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {wifiStatusText && (
+                    <p className="mt-1 w-full rounded-lg bg-slate-950/45 px-2.5 py-1 text-center text-[10.5px] font-semibold leading-tight text-amber-200">
+                      {wifiStatusText}
+                    </p>
+                  )}
+
+                  {/* Glossy Green Gold-Bordered "Next >" / "Start Match" Button */}
+                  <button
+                    type="button"
+                    onClick={onConfirmWifiStart}
+                    className="group mt-2 w-[92%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.48)] transition-transform duration-150 hover:scale-[1.018] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="relative flex min-h-[38px] w-full items-center justify-center overflow-hidden rounded-full px-6"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, #52F340 0%, #15AC22 52%, #076D11 100%)',
+                        boxShadow: 'inset 0 2px 3px rgba(255,255,255,0.45)',
+                      }}
+                    >
+                      <span
+                        className="text-[17px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Start Match
+                      </span>
+                      <ChevronRight className="absolute right-5 h-5.5 w-5.5 stroke-[3.2] text-white drop-shadow-[0_1.5px_2px_rgba(0,40,0,0.75)] transition-transform duration-150 group-hover:translate-x-0.5" />
+                    </div>
+                  </button>
+
+                  {/* Glossy Purple Gold-Bordered "< Back" Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlayClickSound(0);
+                      onBackFromWifiIds();
+                    }}
+                    className="group mt-1.5 w-[76%] cursor-pointer rounded-full p-[2.5px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+                    style={{
+                      background: 'linear-gradient(180deg, #FEF08A 0%, #D97706 100%)',
+                    }}
+                  >
+                    <div
+                      className="flex min-h-[34px] w-full items-center justify-center gap-2 rounded-full px-6"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, #D946EF 0%, #9319BD 52%, #5B0B7A 100%)',
+                        boxShadow: 'inset 0 2px 3px rgba(255,255,255,0.42)',
+                      }}
+                    >
+                      <ChevronLeft className="h-4.5 w-4.5 stroke-[3.2] text-white" />
+                      <span
+                        className="text-[15.5px] font-extrabold tracking-wide text-white drop-shadow-[0_1.5px_2px_rgba(40,0,60,0.75)]"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        Back
+                      </span>
+                    </div>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
 
         {/* LOWER PAWNS + DIE + BOARD EDGE (Step 1) OR GOLDEN PEDESTAL RIM (Step 2) */}
-        <div className="pointer-events-none relative mx-auto w-full max-w-[430px] overflow-hidden">
+        <div className="pointer-events-none relative mx-auto w-full max-w-[430px] shrink-0 overflow-hidden">
           {!isStep2 ? (
             /* Step 1 Bottom: Perspective Board Edge + Red & Green Pawns + Center Die */
-            <svg viewBox="0 0 430 96" className="w-full" aria-hidden="true">
+            <svg viewBox="0 0 430 96" className="h-[clamp(52px,8.5dvh,86px)] w-full" aria-hidden="true">
               {/* Golden side ribbons */}
               <polygon points="0,30 130,52 108,96 0,96" fill="#D97706" opacity="0.88" />
               <polygon points="430,30 300,52 322,96 430,96" fill="#D97706" opacity="0.88" />
@@ -1366,7 +1653,7 @@ export const PassPlayFlowScreens: React.FC<PassPlayFlowScreensProps> = ({
             </svg>
           ) : (
             /* Step 2 Bottom: Glowing Golden Star-Studded Circular Pedestal + Red/Green Pawns + Die */
-            <svg viewBox="0 0 430 108" className="max-h-[82px] w-full" aria-hidden="true">
+            <svg viewBox="0 0 430 108" className="h-[clamp(48px,8dvh,78px)] w-full" aria-hidden="true">
               <defs>
                 <radialGradient id="pedestalFloor" cx="50%" cy="40%" r="55%">
                   <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.8" />

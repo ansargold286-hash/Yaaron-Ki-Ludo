@@ -1,5 +1,6 @@
 export type PlayerColor = 'blue' | 'red' | 'green' | 'yellow';
 export type TokenStyle = 'CLASSIC' | 'PAWN_3D';
+export const APP_VERSION = 'V 1.0.1';
 
 export interface GridPoint {
   row: number;

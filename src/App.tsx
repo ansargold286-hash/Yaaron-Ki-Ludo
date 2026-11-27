@@ -12,7 +12,20 @@ import { HomeScreen, PlayerProfileStats } from './components/HomeScreen';
 import { HouseEmojiEntry, HouseEmojiType } from './components/HouseYardEmoji';
 import { LoadingScreen } from './components/LoadingScreen';
 import { LudoBoard } from './components/LudoBoard';
-import { PlayerColor, SAFE_TRACK_INDICES, TokenStyle, TURN_ORDER } from './game/ludoConfig';
+import {
+  APP_VERSION,
+  PlayerColor,
+  SAFE_TRACK_INDICES,
+  TokenStyle,
+  TURN_ORDER,
+} from './game/ludoConfig';
+import {
+  ensureDevicePlayerId,
+  getDeviceNetworkInfo,
+  LanMessage,
+  localWifiManager,
+  SeatIdentity,
+} from './game/localWifiSync';
 import {
   applyTokenMove,
   chooseBotMove,
@@ -32,9 +45,9 @@ import { soundEngine } from './game/soundEngine';
 
 type GameState = 'TITLE_MENU' | 'PLAYING' | 'GAME_OVER';
 type TurnPhase = 'WAIT_ROLL' | 'ROLLING' | 'WAIT_MOVE' | 'ANIMATING';
-type PlayMode = 'COMPUTER' | 'PASS_N_PLAY';
+type PlayMode = 'COMPUTER' | 'PASS_N_PLAY' | 'WIFI_FRIENDS';
 type PassPlayStyle = 'INDIVIDUAL' | 'PARTNER';
-type MenuStep = 'MAIN_MODE' | 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS';
+type MenuStep = 'MAIN_MODE' | 'PASS_STYLE' | 'PASS_PLAYERS' | 'PASS_TOKENS' | 'WIFI_IDS';
 
 interface BattleState {
   stage: 'ZOOM_IN' | 'FIGHT' | 'RETREAT' | 'ZOOM_OUT';
@@ -69,6 +82,7 @@ const PROFILE_STORAGE_KEY = 'ludo_classic_profile_v1';
 
 const DEFAULT_PROFILE: PlayerProfileStats = {
   name: 'Player',
+  playerId: '',
   stars: 0,
   coins: 1000,
   matchesPlayed: 0,
@@ -84,6 +98,7 @@ function loadInitialProfile(): PlayerProfileStats {
     const parsed = JSON.parse(raw) as Partial<PlayerProfileStats>;
     return {
       name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : 'Player',
+      playerId: typeof parsed.playerId === 'string' ? parsed.playerId.trim() : '',
       stars: typeof parsed.stars === 'number' ? parsed.stars : 0,
       coins: typeof parsed.coins === 'number' ? parsed.coins : 1000,
       matchesPlayed: typeof parsed.matchesPlayed === 'number' ? parsed.matchesPlayed : 0,
@@ -125,6 +140,19 @@ export default function App() {
   const [houseEmojis, setHouseEmojis] = useState<Partial<Record<PlayerColor, HouseEmojiEntry>>>({});
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [profile, setProfile] = useState<PlayerProfileStats>(loadInitialProfile);
+  const [wifiFriendIds, setWifiFriendIds] = useState<string[]>(['', '', '']);
+  const [wifiDiscoveredPeers, setWifiDiscoveredPeers] = useState<
+    Record<string, { name: string; ip: string }>
+  >({});
+  const [wifiConnectedIds, setWifiConnectedIds] = useState<string[]>([]);
+  const [wifiLocalIp, setWifiLocalIp] = useState<string>('');
+  const [wifiManualHostIp, setWifiManualHostIp] = useState<string>('');
+  const [wifiSessionBump, setWifiSessionBump] = useState<number>(0);
+  const [wifiStatusText, setWifiStatusText] = useState<string>('');
+  const [wifiLocalColor, setWifiLocalColor] = useState<PlayerColor | null>(null);
+  const [wifiSeatIdentities, setWifiSeatIdentities] = useState<
+    Partial<Record<PlayerColor, SeatIdentity>>
+  >({});
 
   const timersRef = useRef<number[]>([]);
   const gameSessionRef = useRef(0);
@@ -132,6 +160,12 @@ export default function App() {
   const recordedWinSessionRef = useRef(-1);
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const lanMatchIdRef = useRef<string>('');
+  const lanSeqRef = useRef<number>(0);
+  const processedLanSeqRef = useRef<Set<number>>(new Set());
+  const lanActionCooldownRef = useRef<number>(0);
+  const wifiPeersRef = useRef<Record<string, { name: string; ip: string }>>({});
+  const wifiMessageHandlerRef = useRef<(msg: LanMessage) => void>(() => {});
 
   const hasRolledFirstSixRef = useRef<Record<PlayerColor, boolean>>({
     red: false,
@@ -168,16 +202,77 @@ export default function App() {
     }
   }, [profile]);
 
+  // Hide mobile browser top status/address bar automatically when running outside native Android APK
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    if (cap?.isNativePlatform?.()) return;
+
+    const isMobileViewport =
+      window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+    if (!isMobileViewport) return;
+
+    const requestImmersive = () => {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          void document.documentElement
+            .requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore fullscreen rejection on restricted environments
+      }
+    };
+
+    window.addEventListener('pointerdown', requestImmersive, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', requestImmersive);
+    };
+  }, []);
+
   const isPartnerMode = playMode === 'PASS_N_PLAY' && passPlayStyle === 'PARTNER';
+
+  const activeWifiFriendSlots = useMemo(
+    () => wifiFriendIds.slice(0, Math.max(1, selectedPlayerCount - 1)).map((id) => id.trim()),
+    [selectedPlayerCount, wifiFriendIds]
+  );
+
+  const wifiValidTargetIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          activeWifiFriendSlots.filter(
+            (id) => id.length >= 4 && id !== profile.playerId
+          )
+        )
+      ),
+    [activeWifiFriendSlots, profile.playerId]
+  );
+
+  const wifiParticipantIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [profile.playerId, ...wifiValidTargetIds].filter((id) => id.length >= 4)
+        )
+      ).sort(),
+    [profile.playerId, wifiValidTargetIds]
+  );
+
+  const wifiHostPlayerId = wifiParticipantIds[0] || profile.playerId || '';
+  const wifiIsHost = Boolean(profile.playerId && wifiHostPlayerId === profile.playerId);
 
   useEffect(() => {
     if (gameState !== 'GAME_OVER' || !winner) return;
     if (recordedWinSessionRef.current === gameSessionRef.current) return;
     recordedWinSessionRef.current = gameSessionRef.current;
 
-    const didUserWin = isPartnerMode
-      ? winner === 'red' || winner === 'green'
-      : winner === 'red';
+    const didUserWin =
+      playMode === 'WIFI_FRIENDS'
+        ? winner === wifiLocalColor
+        : isPartnerMode
+          ? winner === 'red' || winner === 'green'
+          : winner === 'red';
 
     if (playMode !== 'COMPUTER' || activeMatchStake <= 0) {
       setCoinSettlement(null);
@@ -259,6 +354,7 @@ export default function App() {
       clearAllTimers();
       soundEngine.stopHeartbeat();
       soundEngine.stopDholBeat();
+      void localWifiManager.stop();
     };
   }, [clearAllTimers]);
 
@@ -266,16 +362,17 @@ export default function App() {
     setMuted((prev) => {
       const next = !prev;
       soundEngine.setMuted(next);
-      if (next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
       return next;
     });
   }, []);
 
   const isHumanPlayer = useCallback(
-    (color: PlayerColor) => playMode === 'PASS_N_PLAY' || color === 'red',
-    [playMode]
+    (color: PlayerColor) => {
+      if (playMode === 'PASS_N_PLAY') return true;
+      if (playMode === 'WIFI_FRIENDS') return color === wifiLocalColor;
+      return color === 'red';
+    },
+    [playMode, wifiLocalColor]
   );
 
   const resetGame = useCallback(
@@ -288,9 +385,6 @@ export default function App() {
       clearAllTimers();
       soundEngine.stopHeartbeat();
       soundEngine.stopDholBeat();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
       gameSessionRef.current += 1;
       hasRolledFirstSixRef.current = { red: false, blue: false, green: false, yellow: false };
       yardNoSixStreakRef.current = { red: 0, blue: 0, green: 0, yellow: 0 };
@@ -682,7 +776,8 @@ export default function App() {
       player: PlayerColor,
       currentTokens: TokenState[],
       currentSixes: number,
-      currentPendingRolls: number[]
+      currentPendingRolls: number[],
+      forcedRollValue?: number
     ) => {
       if (gameState !== 'PLAYING') return;
       const sessionId = gameSessionRef.current;
@@ -691,15 +786,18 @@ export default function App() {
       setTurnPhase('ROLLING');
       soundEngine.playDiceRoll();
 
-      const finalRoll = rollSmartDice({
-        tokens: currentTokens,
-        color: player,
-        hasRolledFirstSix: hasRolledFirstSixRef.current[player],
-        yardNoSixStreak: yardNoSixStreakRef.current[player],
-        generalNoSixStreak: generalNoSixStreakRef.current[player],
-        currentSixes,
-        currentPendingCount: currentPendingRolls.length,
-      });
+      const finalRoll =
+        typeof forcedRollValue === 'number'
+          ? forcedRollValue
+          : rollSmartDice({
+              tokens: currentTokens,
+              color: player,
+              hasRolledFirstSix: hasRolledFirstSixRef.current[player],
+              yardNoSixStreak: yardNoSixStreakRef.current[player],
+              generalNoSixStreak: generalNoSixStreakRef.current[player],
+              currentSixes,
+              currentPendingCount: currentPendingRolls.length,
+            });
 
       if (finalRoll === 6) {
         hasRolledFirstSixRef.current[player] = true;
@@ -800,9 +898,10 @@ export default function App() {
     [advanceTurn, gameState, schedule, triggerHouseEmoji]
   );
 
-  // Automatic turn trigger for AI bot players (accumulating 6s + choosing best move)
+  // Automatic turn trigger for AI bot players (ONLY in COMPUTER mode)
   useEffect(() => {
     if (gameState !== 'PLAYING' || showExitConfirm) return;
+    if (playMode !== 'COMPUTER') return;
     if (isHumanPlayer(activePlayer)) return;
 
     const sessionId = gameSessionRef.current;
@@ -854,12 +953,83 @@ export default function App() {
     isHumanPlayer,
     isPartnerMode,
     pendingRolls,
+    playMode,
     performRoll,
     schedule,
     showExitConfirm,
     tokens,
     turnPhase,
   ]);
+
+  const dispatchTokenMove = useCallback(
+    (tokenId: string, rollValue: number) => {
+      if (playMode === 'WIFI_FRIENDS') {
+        const now = Date.now();
+        if (now - lanActionCooldownRef.current < 160) return;
+        lanActionCooldownRef.current = now;
+
+        if (wifiIsHost) {
+          const seq = ++lanSeqRef.current;
+          processedLanSeqRef.current.add(seq);
+          void localWifiManager.send(
+            {
+              type: 'MOVE_EXEC',
+              matchId: lanMatchIdRef.current,
+              seq,
+              playerColor: activePlayer,
+              tokenId,
+              rollValue,
+            },
+            profile.playerId,
+            wifiHostPlayerId
+          );
+          executeTokenMove(
+            tokenId,
+            rollValue,
+            activePlayer,
+            tokens,
+            pendingRolls,
+            canRollAgain,
+            gameSessionRef.current
+          );
+        } else {
+          void localWifiManager.send(
+            {
+              type: 'MOVE_INTENT',
+              playerColor: activePlayer,
+              playerId: profile.playerId,
+              tokenId,
+              rollValue,
+            },
+            profile.playerId,
+            wifiHostPlayerId
+          );
+        }
+        return;
+      }
+
+      executeTokenMove(
+        tokenId,
+        rollValue,
+        activePlayer,
+        tokens,
+        pendingRolls,
+        canRollAgain,
+        gameSessionRef.current
+      );
+    },
+    [
+      activePlayer,
+      canRollAgain,
+      executeTokenMove,
+      pendingRolls,
+      playMode,
+      profile.playerId,
+      tokens,
+      wifiHostPlayerId,
+      wifiIsHost,
+    ]
+  );
 
   // Auto-move when a human house has ONLY ONE active token on the track eligible to move
   // (and no extra roll pending). When 2+ tokens have valid moves, keep manual choice active.
@@ -874,22 +1044,14 @@ export default function App() {
     const sessionId = gameSessionRef.current;
     const id = schedule(() => {
       if (gameSessionRef.current !== sessionId) return;
-      executeTokenMove(
-        autoTarget.tokenId,
-        autoTarget.rollValue,
-        activePlayer,
-        tokens,
-        pendingRolls,
-        canRollAgain,
-        sessionId
-      );
+      dispatchTokenMove(autoTarget.tokenId, autoTarget.rollValue);
     }, 260);
 
     return () => window.clearTimeout(id);
   }, [
     activePlayer,
     canRollAgain,
-    executeTokenMove,
+    dispatchTokenMove,
     gameState,
     isHumanPlayer,
     pendingRolls,
@@ -916,8 +1078,62 @@ export default function App() {
 
   const handleHumanRoll = useCallback(() => {
     if (!canHumanRollNow) return;
+    if (playMode === 'WIFI_FRIENDS') {
+      const now = Date.now();
+      if (now - lanActionCooldownRef.current < 180) return;
+      lanActionCooldownRef.current = now;
+
+      if (wifiIsHost) {
+        const finalRoll = rollSmartDice({
+          tokens,
+          color: activePlayer,
+          hasRolledFirstSix: hasRolledFirstSixRef.current[activePlayer],
+          yardNoSixStreak: yardNoSixStreakRef.current[activePlayer],
+          generalNoSixStreak: generalNoSixStreakRef.current[activePlayer],
+          currentSixes: consecutiveSixes,
+          currentPendingCount: pendingRolls.length,
+        });
+        const seq = ++lanSeqRef.current;
+        processedLanSeqRef.current.add(seq);
+        void localWifiManager.send(
+          {
+            type: 'DICE_RESULT',
+            matchId: lanMatchIdRef.current,
+            seq,
+            playerColor: activePlayer,
+            rollValue: finalRoll,
+          },
+          profile.playerId,
+          wifiHostPlayerId
+        );
+        performRoll(activePlayer, tokens, consecutiveSixes, pendingRolls, finalRoll);
+      } else {
+        void localWifiManager.send(
+          {
+            type: 'ROLL_INTENT',
+            playerColor: activePlayer,
+            playerId: profile.playerId,
+          },
+          profile.playerId,
+          wifiHostPlayerId
+        );
+      }
+      return;
+    }
+
     performRoll(activePlayer, tokens, consecutiveSixes, pendingRolls);
-  }, [activePlayer, canHumanRollNow, consecutiveSixes, pendingRolls, performRoll, tokens]);
+  }, [
+    activePlayer,
+    canHumanRollNow,
+    consecutiveSixes,
+    pendingRolls,
+    performRoll,
+    playMode,
+    profile.playerId,
+    tokens,
+    wifiHostPlayerId,
+    wifiIsHost,
+  ]);
 
   const handleTokenClick = useCallback(
     (tokenId: string) => {
@@ -937,15 +1153,7 @@ export default function App() {
 
       if (validRolls.length === 1) {
         setTokenChooser(null);
-        executeTokenMove(
-          tokenId,
-          validRolls[0],
-          activePlayer,
-          tokens,
-          pendingRolls,
-          canRollAgain,
-          gameSessionRef.current
-        );
+        dispatchTokenMove(tokenId, validRolls[0]);
         return;
       }
 
@@ -955,8 +1163,7 @@ export default function App() {
     },
     [
       activePlayer,
-      canRollAgain,
-      executeTokenMove,
+      dispatchTokenMove,
       gameState,
       isHumanPlayer,
       pendingRolls,
@@ -977,28 +1184,302 @@ export default function App() {
         return;
       }
       setTokenChooser(null);
+      dispatchTokenMove(tokenId, rollValue);
+    },
+    [
+      activePlayer,
+      dispatchTokenMove,
+      gameState,
+      isHumanPlayer,
+      showExitConfirm,
+      turnPhase,
+    ]
+  );
+
+  // Keep fresh message handler for local Wi-Fi / Hotspot LAN transport
+  wifiMessageHandlerRef.current = (msg: LanMessage) => {
+    if (msg.type === 'HELLO') {
+      wifiPeersRef.current = {
+        ...wifiPeersRef.current,
+        [msg.playerId]: {
+          name: msg.playerName || 'Friend',
+          ip: wifiPeersRef.current[msg.playerId]?.ip || 'LAN',
+        },
+      };
+      setWifiDiscoveredPeers({ ...wifiPeersRef.current });
+      setWifiConnectedIds((prev) =>
+        prev.includes(msg.playerId) ? prev : [...prev, msg.playerId]
+      );
+      if (wifiIsHost) {
+        const rosterPeers: SeatIdentity[] = [
+          { playerId: profile.playerId, name: profile.name },
+          ...Object.entries(wifiPeersRef.current).map(([pid, info]) => ({
+            playerId: pid,
+            name: info.name,
+          })),
+        ];
+        void localWifiManager.send(
+          { type: 'ROSTER', peers: rosterPeers },
+          profile.playerId,
+          wifiHostPlayerId
+        );
+      }
+      return;
+    }
+
+    if (msg.type === 'ROSTER') {
+      const mergedPeers = { ...wifiPeersRef.current };
+      const connectedBatch: string[] = [];
+      msg.peers.forEach((p) => {
+        if (!p.playerId || p.playerId === profile.playerId) return;
+        mergedPeers[p.playerId] = {
+          name: p.name || 'Friend',
+          ip: mergedPeers[p.playerId]?.ip || 'LAN',
+        };
+        connectedBatch.push(p.playerId);
+      });
+      wifiPeersRef.current = mergedPeers;
+      setWifiDiscoveredPeers(mergedPeers);
+      setWifiConnectedIds((prev) => Array.from(new Set([...prev, ...connectedBatch])));
+      return;
+    }
+
+    if (msg.type === 'MATCH_START') {
+      lanMatchIdRef.current = msg.matchId;
+      lanSeqRef.current = 0;
+      processedLanSeqRef.current.clear();
+      setWifiSeatIdentities(msg.seatAssignments);
+      const localEntry = Object.entries(msg.seatAssignments).find(
+        ([, seat]) => seat?.playerId === profile.playerId
+      );
+      setWifiLocalColor((localEntry?.[0] as PlayerColor | undefined) ?? 'red');
+      setTokenStyle(msg.tokenStyle);
+      setWifiStatusText('');
+      resetGame('PLAYING', msg.players, 'WIFI_FRIENDS', 'INDIVIDUAL');
+      return;
+    }
+
+    if (msg.type === 'ROLL_INTENT') {
+      if (gameState !== 'PLAYING' || playMode !== 'WIFI_FRIENDS' || !wifiIsHost) return;
+      if (msg.playerColor !== activePlayer) return;
+      if (turnPhase !== 'WAIT_ROLL' && !(turnPhase === 'WAIT_MOVE' && canRollAgain)) return;
+      const expectedId = wifiSeatIdentities[msg.playerColor]?.playerId;
+      if (expectedId && msg.playerId !== expectedId) return;
+
+      const finalRoll = rollSmartDice({
+        tokens,
+        color: msg.playerColor,
+        hasRolledFirstSix: hasRolledFirstSixRef.current[msg.playerColor],
+        yardNoSixStreak: yardNoSixStreakRef.current[msg.playerColor],
+        generalNoSixStreak: generalNoSixStreakRef.current[msg.playerColor],
+        currentSixes: consecutiveSixes,
+        currentPendingCount: pendingRolls.length,
+      });
+      const seq = ++lanSeqRef.current;
+      processedLanSeqRef.current.add(seq);
+      void localWifiManager.send(
+        {
+          type: 'DICE_RESULT',
+          matchId: lanMatchIdRef.current,
+          seq,
+          playerColor: msg.playerColor,
+          rollValue: finalRoll,
+        },
+        profile.playerId,
+        wifiHostPlayerId
+      );
+      performRoll(msg.playerColor, tokens, consecutiveSixes, pendingRolls, finalRoll);
+      return;
+    }
+
+    if (msg.type === 'DICE_RESULT') {
+      if (gameState !== 'PLAYING' || playMode !== 'WIFI_FRIENDS') return;
+      if (msg.matchId !== lanMatchIdRef.current) return;
+      if (processedLanSeqRef.current.has(msg.seq)) return;
+      processedLanSeqRef.current.add(msg.seq);
+      performRoll(msg.playerColor, tokens, consecutiveSixes, pendingRolls, msg.rollValue);
+      return;
+    }
+
+    if (msg.type === 'MOVE_INTENT') {
+      if (gameState !== 'PLAYING' || playMode !== 'WIFI_FRIENDS' || !wifiIsHost) return;
+      if (msg.playerColor !== activePlayer || turnPhase !== 'WAIT_MOVE') return;
+      const expectedId = wifiSeatIdentities[msg.playerColor]?.playerId;
+      if (expectedId && msg.playerId !== expectedId) return;
+      if (!pendingRolls.includes(msg.rollValue)) return;
+      const targetTok = tokens.find((t) => t.id === msg.tokenId);
+      if (!targetTok || targetTok.color !== msg.playerColor) return;
+
+      const seq = ++lanSeqRef.current;
+      processedLanSeqRef.current.add(seq);
+      void localWifiManager.send(
+        {
+          type: 'MOVE_EXEC',
+          matchId: lanMatchIdRef.current,
+          seq,
+          playerColor: msg.playerColor,
+          tokenId: msg.tokenId,
+          rollValue: msg.rollValue,
+        },
+        profile.playerId,
+        wifiHostPlayerId
+      );
       executeTokenMove(
-        tokenId,
-        rollValue,
-        activePlayer,
+        msg.tokenId,
+        msg.rollValue,
+        msg.playerColor,
         tokens,
         pendingRolls,
         canRollAgain,
         gameSessionRef.current
       );
-    },
-    [
-      activePlayer,
-      canRollAgain,
-      executeTokenMove,
-      gameState,
-      isHumanPlayer,
-      pendingRolls,
-      showExitConfirm,
-      tokens,
-      turnPhase,
-    ]
-  );
+      return;
+    }
+
+    if (msg.type === 'MOVE_EXEC') {
+      if (gameState !== 'PLAYING' || playMode !== 'WIFI_FRIENDS') return;
+      if (msg.matchId !== lanMatchIdRef.current) return;
+      if (processedLanSeqRef.current.has(msg.seq)) return;
+      processedLanSeqRef.current.add(msg.seq);
+      executeTokenMove(
+        msg.tokenId,
+        msg.rollValue,
+        msg.playerColor,
+        tokens,
+        pendingRolls,
+        canRollAgain,
+        gameSessionRef.current
+      );
+      return;
+    }
+
+    if (msg.type === 'REMATCH') {
+      if (playMode !== 'WIFI_FRIENDS') return;
+      lanMatchIdRef.current = msg.matchId;
+      lanSeqRef.current = 0;
+      processedLanSeqRef.current.clear();
+      resetGame('PLAYING');
+      return;
+    }
+
+    if (msg.type === 'EXIT_MATCH') {
+      if (playMode === 'WIFI_FRIENDS' && gameState !== 'TITLE_MENU') {
+        setWifiStatusText(`Player ${msg.playerId} left the match.`);
+        resetGame('TITLE_MENU');
+      }
+    }
+  };
+
+  const wifiTargetKey = wifiValidTargetIds.join(',');
+
+  // Start/maintain server-free local Wi-Fi / hotspot session when in WIFI_IDS or active WIFI_FRIENDS match
+  useEffect(() => {
+    const shouldRunLan =
+      (gameState === 'TITLE_MENU' && menuStep === 'WIFI_IDS') ||
+      (gameState !== 'TITLE_MENU' && playMode === 'WIFI_FRIENDS');
+
+    if (!shouldRunLan) {
+      void localWifiManager.stop();
+      return;
+    }
+
+    let cancelled = false;
+
+    const bootLan = async () => {
+      let myId = profileRef.current.playerId;
+      if (!myId) {
+        const info = await ensureDevicePlayerId();
+        if (cancelled) return;
+        myId = info.playerId;
+        setProfile((prev) => ({ ...prev, playerId: myId }));
+        if (info.localIp) setWifiLocalIp(info.localIp);
+      } else {
+        const net = await getDeviceNetworkInfo();
+        if (!cancelled && net.localIp) {
+          setWifiLocalIp(net.localIp);
+        }
+      }
+
+      const targets = wifiTargetKey ? wifiTargetKey.split(',') : [];
+      const participants = Array.from(new Set([myId, ...targets])).sort();
+      const computedHostId = participants[0] || myId;
+      const amHost = computedHostId === myId;
+
+      setWifiStatusText(
+        targets.length === 0
+          ? 'Enter your friend Player IDs on the same Wi-Fi or Hotspot.'
+          : amHost
+            ? 'Hosting over local Wi-Fi/Hotspot — waiting for friends...'
+            : `Looking for Host (${computedHostId}) on Wi-Fi/Hotspot...`
+      );
+
+      try {
+        const started = await localWifiManager.start(
+          {
+            playerId: myId,
+            playerName: profileRef.current.name,
+            hostPlayerId: computedHostId,
+            isHost: amHost,
+            targetIds: targets,
+            manualHostIp: wifiManualHostIp.trim() || undefined,
+          },
+          {
+            onPeerDiscovered: (peer) => {
+              if (cancelled || !peer.playerId) return;
+              wifiPeersRef.current = {
+                ...wifiPeersRef.current,
+                [peer.playerId]: { name: peer.playerName || 'Friend', ip: peer.ip },
+              };
+              setWifiDiscoveredPeers({ ...wifiPeersRef.current });
+              setWifiConnectedIds((prev) =>
+                prev.includes(peer.playerId) ? prev : [...prev, peer.playerId]
+              );
+            },
+            onPeerDisconnected: (pid) => {
+              if (cancelled) return;
+              setWifiConnectedIds((prev) => prev.filter((id) => id !== pid));
+            },
+            onHostConnected: (hostIp) => {
+              if (cancelled) return;
+              setWifiStatusText(`Connected to Host (${hostIp}). Ready to start!`);
+            },
+            onMessage: (msg) => {
+              if (!cancelled) {
+                wifiMessageHandlerRef.current(msg);
+              }
+            },
+            onError: (errMsg) => {
+              if (!cancelled && errMsg) {
+                setWifiStatusText(errMsg);
+              }
+            },
+          }
+        );
+
+        if (!cancelled && started.localIp) {
+          setWifiLocalIp(started.localIp);
+        }
+      } catch {
+        if (!cancelled) {
+          setWifiStatusText('Turn on Wi-Fi or connect phones to the same Hotspot.');
+        }
+      }
+    };
+
+    void bootLan();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    gameState,
+    menuStep,
+    playMode,
+    profile.playerId,
+    wifiManualHostIp,
+    wifiSessionBump,
+    wifiTargetKey,
+  ]);
 
   // Keyboard shortcuts: Space/Enter to roll active human dice, Escape to close mini chooser
   useEffect(() => {
@@ -1068,6 +1549,14 @@ export default function App() {
           stakeAmount={stakeAmount}
           muted={muted}
           profile={profile}
+          wifiFriendIds={wifiFriendIds}
+          wifiConnectedIds={wifiConnectedIds}
+          wifiDiscoveredPeers={wifiDiscoveredPeers}
+          wifiLocalIp={wifiLocalIp}
+          wifiHostPlayerId={wifiHostPlayerId}
+          wifiManualHostIp={wifiManualHostIp}
+          wifiIsHost={wifiIsHost}
+          wifiStatusText={wifiStatusText}
           onSelectComputer={() => {
             soundEngine.playHop(1);
             setPlayMode('COMPUTER');
@@ -1081,21 +1570,40 @@ export default function App() {
             setSelectedPlayerCount(4);
             setMenuStep('PASS_STYLE');
           }}
+          onOpenWifiFriends={() => {
+            soundEngine.playHop(1);
+            setPlayMode('WIFI_FRIENDS');
+            setPassPlayStyle('INDIVIDUAL');
+            setSelectedPlayerCount(2);
+            setWifiStatusText('');
+            setMenuStep('PASS_PLAYERS');
+          }}
           onChangeMenuStep={setMenuStep}
           onChangePassStyle={setPassPlayStyle}
           onSelectPlayerCount={setSelectedPlayerCount}
           onSelectTokenStyle={setTokenStyle}
           onChangeStake={setStakeAmount}
-          onConfirmPlayerCount={() => {
+          onConfirmPlayerCount={async () => {
             if (playMode === 'COMPUTER') {
               startMatch('COMPUTER', 'INDIVIDUAL', selectedPlayerCount);
-            } else {
-              soundEngine.playHop(1);
-              setMenuStep('PASS_TOKENS');
+              return;
             }
+            soundEngine.playHop(1);
+            if (playMode === 'WIFI_FRIENDS') {
+              if (!profileRef.current.playerId) {
+                const info = await ensureDevicePlayerId();
+                setProfile((prev) => ({ ...prev, playerId: info.playerId }));
+                if (info.localIp) setWifiLocalIp(info.localIp);
+              }
+              setMenuStep('WIFI_IDS');
+              return;
+            }
+            setMenuStep('PASS_TOKENS');
           }}
           onBackFromPlayers={() =>
-            setMenuStep(playMode === 'COMPUTER' ? 'MAIN_MODE' : 'PASS_STYLE')
+            setMenuStep(
+              playMode === 'COMPUTER' || playMode === 'WIFI_FRIENDS' ? 'MAIN_MODE' : 'PASS_STYLE'
+            )
           }
           onConfirmTokenStyle={() =>
             startMatch(
@@ -1107,10 +1615,98 @@ export default function App() {
           onBackFromTokens={() =>
             setMenuStep(passPlayStyle === 'PARTNER' ? 'PASS_STYLE' : 'PASS_PLAYERS')
           }
-          onToggleMute={toggleMute}
-          onUpdateName={(name) => setProfile((prev) => ({ ...prev, name }))}
-          onClaimBonusCoins={(amount) => {
+          onChangeWifiFriendId={(index, value) => {
+            setWifiFriendIds((prev) => {
+              const next = [...prev];
+              next[index] = value;
+              return next;
+            });
+          }}
+          onChangeWifiManualIp={setWifiManualHostIp}
+          onReconnectWifi={() => {
+            setWifiSessionBump((n) => n + 1);
+          }}
+          onConfirmWifiStart={() => {
+            const needed = selectedPlayerCount - 1;
+            const entered = wifiFriendIds.slice(0, needed).map((id) => id.trim());
+            if (entered.some((id) => id.length < 4)) {
+              setWifiStatusText(`Please enter all ${needed} friend Player ID(s).`);
+              return;
+            }
+            if (entered.includes(profile.playerId) || new Set(entered).size !== entered.length) {
+              setWifiStatusText('Each player must have a unique Player ID.');
+              return;
+            }
+            const missingPeers = entered.filter(
+              (id) => !wifiConnectedIds.includes(id) && !wifiDiscoveredPeers[id]
+            );
+            if (missingPeers.length > 0) {
+              setWifiStatusText(
+                `Waiting for friend ID(s): ${missingPeers.join(', ')} on same Wi-Fi/Hotspot.`
+              );
+              setWifiSessionBump((n) => n + 1);
+              return;
+            }
+            if (!wifiIsHost) {
+              setWifiStatusText(`Connected! Waiting for Host (${wifiHostPlayerId}) to tap Start Match.`);
+              return;
+            }
+
+            const players = getPlayersForSetup(selectedPlayerCount);
+            const seatAssignments: Partial<Record<PlayerColor, SeatIdentity>> = {};
+            wifiParticipantIds.forEach((pid, idx) => {
+              const color = players[idx];
+              if (!color) return;
+              seatAssignments[color] = {
+                playerId: pid,
+                name:
+                  pid === profile.playerId
+                    ? profile.name
+                    : wifiDiscoveredPeers[pid]?.name || `Friend ${idx + 1}`,
+              };
+            });
+
+            const matchId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            lanMatchIdRef.current = matchId;
+            lanSeqRef.current = 0;
+            processedLanSeqRef.current.clear();
+
+            const mySeatEntry = Object.entries(seatAssignments).find(
+              ([, seat]) => seat?.playerId === profile.playerId
+            );
+            setWifiSeatIdentities(seatAssignments);
+            setWifiLocalColor((mySeatEntry?.[0] as PlayerColor | undefined) ?? 'red');
+
+            void localWifiManager.send(
+              {
+                type: 'MATCH_START',
+                matchId,
+                playerCount: selectedPlayerCount,
+                players,
+                seatAssignments,
+                tokenStyle,
+              },
+              profile.playerId,
+              wifiHostPlayerId
+            );
+
             soundEngine.playRelease();
+            setActiveMatchStake(0);
+            resetGame('PLAYING', players, 'WIFI_FRIENDS', 'INDIVIDUAL');
+          }}
+          onBackFromWifiIds={() => setMenuStep('PASS_PLAYERS')}
+          onToggleMute={toggleMute}
+          onSaveProfile={async (name) => {
+            const info = await ensureDevicePlayerId();
+            if (info.localIp) setWifiLocalIp(info.localIp);
+            setProfile((prev) => ({
+              ...prev,
+              name,
+              playerId: info.playerId,
+            }));
+          }}
+          onClaimBonusCoins={(amount) => {
+            soundEngine.playCoinGain();
             setProfile((prev) => ({ ...prev, coins: prev.coins + amount }));
           }}
           onPlayClickSound={(step = 0) => soundEngine.playHop(step)}
@@ -1133,14 +1729,14 @@ export default function App() {
               type="button"
               onClick={() => setShowExitConfirm(true)}
               aria-label="Exit to home screen"
-              className="fixed top-2.5 right-2.5 z-30 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-white/90 bg-gradient-to-b from-[#EF4444] to-[#C81D23] text-white shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+              className="fixed top-[max(10px,env(safe-area-inset-top))] right-[max(10px,env(safe-area-inset-right))] z-30 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-white/90 bg-gradient-to-b from-[#EF4444] to-[#C81D23] text-white shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
             >
               <X className="h-4 w-4 stroke-[2.75]" />
             </button>
           )}
 
           {/* Centered Game Arena sized to preserve exact screenshot proportions across viewports */}
-          <div className="relative z-10 mt-6 flex w-[min(92vw,60dvh,490px)] flex-col items-center gap-[clamp(10px,2dvh,16px)]">
+          <div className="relative z-10 mt-4 sm:mt-6 flex w-[min(92vw,60dvh,490px)] flex-col items-center gap-[clamp(10px,2dvh,16px)]">
             {/* Top Dice Row: Blue (Top-Left, Player 2) & Green (Top-Right, Player 3) */}
             <div
               className="relative flex w-full items-center justify-between px-[1%] transition-opacity duration-250"
@@ -1176,14 +1772,34 @@ export default function App() {
                   >
                     {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => resetGame('PLAYING')}
-                    aria-label="Restart match"
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/35 text-white/85 transition-colors hover:bg-slate-950/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
+                  {(playMode !== 'WIFI_FRIENDS' || wifiIsHost) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (playMode === 'WIFI_FRIENDS' && wifiIsHost) {
+                          const newMatchId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                          lanMatchIdRef.current = newMatchId;
+                          lanSeqRef.current = 0;
+                          processedLanSeqRef.current.clear();
+                          void localWifiManager.send(
+                            { type: 'REMATCH', matchId: newMatchId },
+                            profile.playerId,
+                            wifiHostPlayerId
+                          );
+                        }
+                        resetGame('PLAYING');
+                      }}
+                      aria-label="Restart match"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/35 text-white/85 transition-colors hover:bg-slate-950/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  )}
+                  {playMode === 'WIFI_FRIENDS' && wifiLocalColor && (
+                    <span className="rounded-full bg-slate-950/55 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#FEF08A]">
+                      You: {wifiLocalColor}
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1302,7 +1918,7 @@ export default function App() {
           <div className="flex w-full max-w-xs flex-col items-center gap-4 rounded-3xl border border-white/25 bg-[#16304B]/95 p-6 text-center shadow-2xl">
             <div className="flex flex-col items-center gap-0.5">
               <span className="text-xs font-extrabold tracking-wide text-[#FACC15]">
-                Yaaron Ki Ludo
+                Yaaron Ki Ludo · {APP_VERSION}
               </span>
               <h2
                 id="exit-confirm-title"
@@ -1319,6 +1935,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  if (playMode === 'WIFI_FRIENDS') {
+                    void localWifiManager.send(
+                      { type: 'EXIT_MATCH', playerId: profile.playerId },
+                      profile.playerId,
+                      wifiHostPlayerId
+                    );
+                  }
                   setShowExitConfirm(false);
                   resetGame('TITLE_MENU');
                 }}
@@ -1344,12 +1967,30 @@ export default function App() {
       {gameState === 'GAME_OVER' && winner && (
         <GrandVictoryCelebration
           winner={winner}
+          winnerName={playMode === 'WIFI_FRIENDS' ? wifiSeatIdentities[winner]?.name : undefined}
           isPartnerMode={isPartnerMode}
           playMode={playMode}
           stats={stats}
           coinSettlement={playMode === 'COMPUTER' ? coinSettlement : null}
           canAffordReplay={playMode === 'COMPUTER' ? profile.coins >= activeMatchStake : true}
           onPlayAgain={() => {
+            if (playMode === 'WIFI_FRIENDS') {
+              if (wifiIsHost) {
+                const newMatchId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                lanMatchIdRef.current = newMatchId;
+                lanSeqRef.current = 0;
+                processedLanSeqRef.current.clear();
+                void localWifiManager.send(
+                  { type: 'REMATCH', matchId: newMatchId },
+                  profile.playerId,
+                  wifiHostPlayerId
+                );
+                resetGame('PLAYING');
+              } else {
+                setWifiStatusText(`Waiting for Host (${wifiHostPlayerId}) to start rematch...`);
+              }
+              return;
+            }
             if (playMode !== 'COMPUTER' || profile.coins >= activeMatchStake) {
               resetGame('PLAYING');
             } else {
@@ -1357,7 +1998,16 @@ export default function App() {
               setMenuStep('PASS_PLAYERS');
             }
           }}
-          onGoHome={() => resetGame('TITLE_MENU')}
+          onGoHome={() => {
+            if (playMode === 'WIFI_FRIENDS') {
+              void localWifiManager.send(
+                { type: 'EXIT_MATCH', playerId: profile.playerId },
+                profile.playerId,
+                wifiHostPlayerId
+              );
+            }
+            resetGame('TITLE_MENU');
+          }}
         />
       )}
     </main>
