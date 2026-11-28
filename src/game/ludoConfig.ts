@@ -1,7 +1,7 @@
 export type PlayerColor = 'blue' | 'red' | 'green' | 'yellow';
 export type TokenStyle = 'CLASSIC' | 'PAWN_3D';
 export type ComputerRuleMode = 'NORMAL' | 'BLOCK';
-export const APP_VERSION = 'V1.0.1.2';
+export const APP_VERSION = 'V1.0.1.3';
 
 export interface GridPoint {
   row: number;
