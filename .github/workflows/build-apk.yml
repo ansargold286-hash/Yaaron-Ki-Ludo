@@ -71,6 +71,15 @@ jobs:
 
       - name: Verify signing keystore
         run: |
+          if [ ! -f android/app/debug.keystore ]; then
+            node -e '
+              const fs = require("fs");
+              const gradle = fs.readFileSync("android/app/build.gradle", "utf8");
+              const m = gradle.match(/def b64 = \x27\x27\x27([\s\S]*?)\x27\x27\x27/);
+              if (!m) throw new Error("Embedded keystore base64 not found in android/app/build.gradle");
+              fs.writeFileSync("android/app/debug.keystore", Buffer.from(m[1].replace(/\s+/g, ""), "base64"));
+            '
+          fi
           test -f android/app/debug.keystore
           keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey
 
@@ -82,8 +91,8 @@ jobs:
         run: |
           test -f android/app/build/outputs/apk/debug/app-debug.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk yaaron-ki-ludo.apk
-          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          if [ -n "$APKSIGNER" ]; then
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" \( -type f -o -type l \) -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs yaaron-ki-ludo.apk
           fi
           ls -lh yaaron-ki-ludo.apk
